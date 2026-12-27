@@ -32,7 +32,7 @@ interface CounterCalls {
 
 // Typed by hand: TypeScript cannot finish expanding the RPC type of these rows
 // (TS2589).
-const stub = () => (env.COUNTERS as DurableObjectNamespace).getByName('site') as unknown as CounterCalls;
+const stub = () => (env.COUNTERS as unknown as { getByName(name: string): CounterCalls }).getByName('site');
 
 /** What the handlers in api/ are given. */
 export const counters: CounterCalls = {
