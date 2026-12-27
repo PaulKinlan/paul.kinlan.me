@@ -20,6 +20,9 @@ export const PAGE_SIZE = 20;
 // than a free unbounded scan of the collection.
 export const MAX_PAGE = 100;
 
+// The `followers` URL that api/activitypub/actor.ts publishes.
+const COLLECTION = "https://paul.kinlan.me/followers";
+
 const CACHE_CONTROL = "public, s-maxage=300, stale-while-revalidate=600";
 
 // Accepts only a positive base-10 integer page number: a repeated ?page= is not
@@ -71,7 +74,7 @@ export default async function (req: ApiRequest, res: ApiResponse) {
 
   const output: Record<string, unknown> = {
     "@context": "https://www.w3.org/ns/activitystreams",
-    "id": `https://status.kinlan.me/users/paul/following?page=${page}`,
+    "id": `${COLLECTION}?page=${page}`,
     "type": "OrderedCollectionPage",
     "totalItems": totalItems,
     "orderedItems": orderedItems
@@ -81,7 +84,7 @@ export default async function (req: ApiRequest, res: ApiResponse) {
   // ends cleanly instead of handing a crawler a dead end
   // (paul-kinlan-me-q9bx, review finding on this change).
   if (page < MAX_PAGE && offset + orderedItems.length < totalItems) {
-    output.next = `https://status.kinlan.me/users/paul/following?page=${page + 1}`;
+    output.next = `${COLLECTION}?page=${page + 1}`;
   }
 
   res.statusCode = 200;

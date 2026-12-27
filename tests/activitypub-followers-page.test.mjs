@@ -123,7 +123,8 @@ test('the read is bounded: a 50-follower collection answers one 20-item page wit
     assert.equal(res.body.orderedItems.length, 20,
       'the page must be bounded - an unbounded get() would publish all 50');
     assert.equal(res.body.orderedItems[0], 'https://remote.example/users/1');
-    assert.equal(res.body.next, 'https://status.kinlan.me/users/paul/following?page=2');
+    assert.equal(res.body.id, 'https://paul.kinlan.me/followers?page=1');
+    assert.equal(res.body.next, 'https://paul.kinlan.me/followers?page=2');
 
     // The bound is real, not incidental: the handler asked for exactly one page.
     const calls = globalThis.__followersPage.calls;

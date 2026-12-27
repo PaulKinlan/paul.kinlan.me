@@ -1,5 +1,4 @@
 import html from 'whatwg-flora-tmpl';
-import { Readable } from 'stream';
 import { guardedFetch } from '../lib/activitypub/utils/guardedFetch.js';
 import { escapeHtml, safeUrl } from '../lib/escape.js';
 
@@ -73,28 +72,6 @@ img.profile.photo {
 </div>
 </body></html>`;
 };
-
-class FromWhatWGReadableStream extends Readable {
-  constructor(options, whatwgStream) {
-    super(options);
-    const streamReader = whatwgStream.getReader();
-    const outStream = this;
-
-    function pump() {
-      return streamReader.read().then(({ value, done }) => {
-        if (done) {
-          outStream.push(null);
-          return;
-        }
-
-        outStream.push(value);
-        return pump();
-      });
-    }
-
-    pump();
-  }
-}
 
 // The upstream query is built from request input (`url`, `count`) and from the
 // Referer header, all of which the caller controls. So:
@@ -286,6 +263,7 @@ export const createMentionsHandler = (fetchImpl = guardedFetch, options = {}) =>
 
   try {
     const data = await fetchMentionsDocument(target, perPage);
+    const page = await new Response(await render(data.children, target)).text();
 
     // The cache header has to describe the cache key, and only a body the URL
     // fully determines is safe to share between visitors. `Vary: Referer` is not
@@ -302,9 +280,7 @@ export const createMentionsHandler = (fetchImpl = guardedFetch, options = {}) =>
     } else {
       res.setHeader('Cache-Control', `public, s-maxage=${CACHE_AGE}, max-age=${CACHE_AGE}`);
     }
-    const output = await render(data.children, target);
-    const stream = new FromWhatWGReadableStream({}, output);
-    stream.pipe(res, { end: true });
+    res.end(page);
   } catch (ex) {
     if (ex?.code === 'MENTIONS_BUDGET') {
       // The per-instance upstream budget is spent for this window: a paced
