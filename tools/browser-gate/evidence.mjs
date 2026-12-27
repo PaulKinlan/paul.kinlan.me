@@ -1,6 +1,6 @@
 // Shared evidence-path helper for the browser specs (paul-kinlan-me-1i3).
 //
-// Before this tier, eight of the nine tests/*.browser.mjs wrote screenshots to
+// Before this tier, most of the tests/*.browser.mjs wrote screenshots to
 // FIXED /tmp names (/tmp/share-button-gate.png, /tmp/mentions-xss-after.png, ...).
 // Run two specs - or the same spec twice - and they silently overwrite each
 // other's evidence, so a "before/after" pair or a nightly sweep could not be
@@ -14,7 +14,7 @@
 //     recorded result.json.
 //
 // Lives under tools/browser-gate/** on purpose: the manifest's shared 'runner'
-// trigger group includes that path, so editing this helper fans out to ALL nine
+// trigger group includes that path, so editing this helper fans out to ALL seven
 // specs (it changes where every one of them writes evidence).
 import { join } from 'node:path';
 

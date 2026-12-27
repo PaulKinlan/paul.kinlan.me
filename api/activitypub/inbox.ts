@@ -1,8 +1,8 @@
-import type { VercelRequest, VercelResponse } from '@vercel/node';
+import type { ApiRequest, ApiResponse } from '../../lib/http.js';
 import { AP } from 'activitypub-core-types';
 import { CoreObject, EntityReference } from 'activitypub-core-types/lib/activitypub/index.js';
 
-import admin from 'firebase-admin';
+import { firestore } from '../../lib/firestore.js';
 
 import type { Readable } from 'node:stream';
 import { v4 as uuid } from 'uuid';
@@ -26,17 +26,7 @@ async function sendSignedRequestSafely(inbox: URL, activity: AP.Activity): Promi
   }
 }
 
-if (!admin.apps.length) {
-  admin.initializeApp({
-    credential: admin.credential.cert({
-      projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
-      clientEmail: process.env.FIREBASE_CLIENT_EMAIL,
-      privateKey: process.env.FIREBASE_PRIVATE_KEY?.replace(/\\n/g, '\n')
-    })
-  });
-}
-
-const db = admin.firestore();
+const db = firestore();
 
 const MAX_INBOX_BODY_BYTES = 64 * 1024; // 64 KB
 
@@ -94,7 +84,7 @@ async function buffer(readable: Readable, maxBytes = MAX_INBOX_BODY_BYTES): Prom
   });
 }
 
-function getTrustedHost(req: VercelRequest): string | undefined {
+function getTrustedHost(req: ApiRequest): string | undefined {
   // The host assembly is shared with api/activitypub-html/render.ts
   // (lib/activitypub/utils/trustedHosts.js).
   const allowedHosts = trustedActivityHosts();
@@ -113,7 +103,7 @@ function getTrustedHost(req: VercelRequest): string | undefined {
   return undefined;
 }
 
-export default async function (req: VercelRequest, res: VercelResponse) {
+export default async function (req: ApiRequest, res: ApiResponse) {
   res.statusCode = 200;
   res.setHeader("Content-Type", `application/activity+json`);
 

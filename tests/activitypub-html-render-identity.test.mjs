@@ -11,7 +11,7 @@
 // store the Create (object.inReplyTo). A blind "compare data.object" filter would
 // drop every legitimate reply, which is why the anti-regression case below exists.
 //
-// The handler is TypeScript and initialises firebase-admin at import time, so it is
+// The handler is TypeScript and reads Firestore, so it is
 // bundled with esbuild and stubbed through globalThis, exactly like
 // tests/activitypub-html-render-escape.test.mjs. Nothing here touches the network.
 // Run with: node --test tests/activitypub-html-render-identity.test.mjs
@@ -27,30 +27,23 @@ import { build } from 'esbuild';
 // under the injective id and another under the colliding legacy id - which is the
 // whole point. Anything not seeded answers an empty snapshot.
 const FIRESTORE_STUB = `
-export default {
-  apps: [true],
-  firestore: () => ({
-    collection: (name) => ({
-      doc: (id) => ({
-        collection: () => ({
-          get: async () => {
-            globalThis.__renderIdentity?.reads?.push(name + ':' + id);
-            const rows = globalThis.__renderIdentity?.rows?.[name]?.[id] ?? [];
-            return { size: rows.length, docs: rows.map((data) => ({ data: () => data })) };
-          }
-        })
+export const firestore = () => ({
+  collection: (name) => ({
+    doc: (id) => ({
+      collection: () => ({
+        get: async () => {
+          globalThis.__renderIdentity?.reads?.push(name + ':' + id);
+          const rows = globalThis.__renderIdentity?.rows?.[name]?.[id] ?? [];
+          return { size: rows.length, docs: rows.map((data) => ({ data: () => data })) };
+        }
       })
     })
   })
-};
+});
 `;
 
 const STUBS = {
-  '@vercel/node': 'export {};',
-  // Admission is exercised in tests/activitypub-html-render-admission.test.mjs;
-  // every request is admitted here so the render body is what is under test.
-  '@vercel/kv': 'export const kv = { eval: async () => [1] };',
-  'firebase-admin': FIRESTORE_STUB
+  'firestore.js': FIRESTORE_STUB
 };
 
 const buildHandler = async () => {
@@ -65,9 +58,7 @@ const buildHandler = async () => {
     plugins: [{
       name: 'render-identity-stubs',
       setup(plugin) {
-        plugin.onResolve({ filter: /^(@vercel\/node|@vercel\/kv|firebase-admin)$/ }, (args) => (
-          { path: args.path, namespace: 'stub' }
-        ));
+        plugin.onResolve({ filter: /\/firestore\.js$/ }, () => ({ path: 'firestore.js', namespace: 'stub' }));
         plugin.onLoad({ filter: /.*/, namespace: 'stub' },
           ({ path }) => ({ loader: 'js', contents: STUBS[path] }));
       }
@@ -75,7 +66,9 @@ const buildHandler = async () => {
   });
   const file = join(dir, 'handler.mjs');
   writeFileSync(file, built.outputFiles[0].contents);
-  const { default: handler } = await import(`file://${file}`);
+  const { createRenderHandler } = await import(`file://${file}`);
+  // The admission budget has its own suite (activitypub-html-render-admission).
+  const handler = createRenderHandler({ admit: async () => true });
   return { handler, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 };
 

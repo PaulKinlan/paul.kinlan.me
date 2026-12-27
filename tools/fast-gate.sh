@@ -71,12 +71,9 @@ run_step "tools/check-factory-gate.py" python3 tools/check-factory-gate.py
 # by hand when that file changes rather than on every gate.)
 run_step "${node_suites[*]}" node --test "${node_suites[@]}"
 
-# assets/css/tailwind.css is generated but committed on purpose: Vercel builds
-# with `hugo -D --gc`, which does not run `npm run build:css`, so the committed
-# file is the stylesheet production serves. A stale committed stylesheet
-# therefore ships missing CSS, and the build that reveals it also dirties the
-# worktree - which the next `fleet-check` refuses to run on. Fail loudly here
-# instead, with the one-line fix.
+# assets/css/tailwind.css is generated but committed, so that a plain `hugo` run
+# has a stylesheet. A build that changes it dirties the worktree, which the next
+# `fleet-check` refuses to run on. Fail loudly here instead, with the one-line fix.
 __before="$(git hash-object -- assets/css/tailwind.css)"
 # Named "build": the hugo step is a gate step, not a test suite, but the log has to
 # say it ran or a change that only the build exercises cannot be attributed.
@@ -85,8 +82,7 @@ __after="$(git hash-object -- assets/css/tailwind.css)"
 
 if [ "$__before" != "$__after" ]; then
   echo "FAIL: this build rewrote assets/css/tailwind.css." >&2
-  echo "It is committed because production (Vercel: hugo -D --gc) serves it, so a" >&2
-  echo "change to it is part of your change." >&2
+  echo "It is committed, so a change to it is part of your change." >&2
   echo "Fix: git add assets/css/tailwind.css && commit it with this change." >&2
   exit 1
 fi

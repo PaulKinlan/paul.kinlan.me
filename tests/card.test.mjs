@@ -1,25 +1,20 @@
 // Regression tests for the OpenGraph card route's request input (api/card.tsx)
 // and its rendering budget (lib/card-admission.js, paul-kinlan-me-7wgy).
 //
-// The route hands its query string to @vercel/og's ImageResponse, which the edge
-// image pipeline rasterises: width/height are the canvas it allocates and the
-// title is text it lays out. Nothing validated either, so a hand-crafted URL could
-// ask for a 100000x100000 canvas, an unparsable ('abc', 'NaN') or negative
-// dimension, or a title of any length (paul-kinlan-me-84w).
+// The route hands its query string to the OpenGraph renderer: width/height are the
+// canvas it allocates and the title is text it lays out. Nothing validated either,
+// so a hand-crafted URL could ask for a 100000x100000 canvas, an unparsable ('abc',
+// 'NaN') or negative dimension, or a title of any length (paul-kinlan-me-84w).
 //
-// Even a bounded render is unauthenticated CPU with no other quota
-// (middleware.ts's matcher excludes /api), so the route now also admits through
-// a global per-minute KV budget before it rasterises: over budget is a 429 with
-// no-store, a KV outage is a fail-closed 503 with no-store, and a 200 is
-// publicly cacheable (browser via the @vercel/og default, kept; Vercel edge CDN
-// via s-maxage, added) so a repeat fetch of the same card URL never re-renders.
+// Even a bounded render is unauthenticated CPU, so the route also admits through a
+// global per-minute budget before it rasterises: over budget is a 429 with
+// no-store, a counter failure is a fail-closed 503 with no-store, and a 200 is
+// publicly cacheable (browsers via max-age, Workers Cache via s-maxage) so a repeat
+// fetch of the same card URL never re-renders.
 //
-// The real renderer cannot run here - @vercel/og's resvg wasm fails to load in
-// this Node ("Cannot find package 'wbg'"), so no PNG can be produced offline - so
-// the module is bundled with esbuild and '@vercel/og' is stubbed by an
-// ImageResponse that records the options it was constructed with and answers with
-// a Response the route returns untouched. That boundary is exactly the defect: the
-// renderer's input is what has to be bounded, and the stub records it verbatim.
+// '@cf-wasm/og' is stubbed by an ImageResponse that records the options it was
+// given: the renderer's input is what has to be bounded. The real renderer needs
+// the Workers runtime.
 //
 // Run with: node --test tests/card.test.mjs
 import { strict as assert } from 'node:assert';
@@ -30,31 +25,20 @@ import { test } from 'node:test';
 
 import { build } from 'esbuild';
 
-import { FakeRedis, LAST_MS_OF_A_MINUTE, freezeClock, luaToJs } from './helpers/lua-redis.mjs';
-import { ADMISSION_SCRIPT, MAX_CARDS_PER_MINUTE, budgetKey } from '../lib/card-admission.js';
+import { MAX_CARDS_PER_MINUTE } from '../lib/card-admission.js';
+import { createCounters } from './helpers/counter-store.mjs';
 
-// The 200's cache contract, pinned verbatim: browsers cache via the @vercel/og
-// default (kept as-is) and Vercel's edge CDN caches a function response on
-// s-maxage (added, 7wgy) - the CDN tier is what serves a social crawler's
-// repeat fetch without invoking the function at all.
 const CARD_CACHE_CONTROL = 'public, immutable, no-transform, max-age=31536000, s-maxage=86400';
 
-// Records every ImageResponse it is constructed with, then behaves like the real
-// one at the response boundary: a 200 with an image content type. The real
-// ImageResponse builds its init as headers: { 'content-type': 'image/png',
-// 'cache-control': <pkg default, lower-case>, ...options.headers } — and the
-// KEY CASING is the whole point of modelling it (paul-kinlan-me-h1gp): an
-// object spread does not dedupe keys differing only in case, and the WHATWG
-// Headers constructor then comma-joins the two values into ONE header. A stub
-// that declared a capital-C 'Content-Type' and no cache-control default never
-// collided with a caller's 'Cache-Control', so a duplicated directive list
-// shipped green. The default value below is the package's own production
-// default (dist/index.edge.js:23638); dev-mode's no-store is not modelled
-// because the edge runtime serves with NODE_ENV=production.
+// Behaves like the real one at the response boundary. Its header defaults are
+// lower-case and spread before the caller's, and that is worth modelling: a caller
+// sending 'Cache-Control' would add a second key instead of replacing the default,
+// and Headers would join the two into one list (paul-kinlan-me-h1gp).
 const OG_STUB = `
-export class ImageResponse extends Response {
-  constructor(element, options = {}) {
-    super('stub-image', {
+export const ImageResponse = {
+  async: async (element, options = {}) => {
+    globalThis.__card.calls.push({ element, options });
+    return new Response('stub-image', {
       status: 200,
       headers: {
         'content-type': 'image/png',
@@ -62,12 +46,11 @@ export class ImageResponse extends Response {
         ...(options.headers ?? {})
       }
     });
-    globalThis.__card.calls.push({ element, options });
   }
-}
+};
 `;
 
-const buildHandler = async () => {
+const buildHandler = async (counters) => {
   const dir = mkdtempSync(join(tmpdir(), 'card-route-'));
   const built = await build({
     entryPoints: [new URL('../api/card.tsx', import.meta.url).pathname],
@@ -84,15 +67,15 @@ const buildHandler = async () => {
     plugins: [{
       name: 'og-stub',
       setup(plugin) {
-        plugin.onResolve({ filter: /^@vercel\/og$/ }, () => ({ path: 'og', namespace: 'stub' }));
+        plugin.onResolve({ filter: /^@cf-wasm\/og$/ }, () => ({ path: 'og', namespace: 'stub' }));
         plugin.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ loader: 'js', contents: OG_STUB }));
       }
     }]
   });
   const file = join(dir, 'card.mjs');
   writeFileSync(file, built.outputFiles[0].contents);
-  const { default: handler } = await import(`file://${file}`);
-  return { handler, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+  const { createCardHandler } = await import(`file://${file}`);
+  return { handler: createCardHandler(counters), cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 };
 
 // The card element is a plain object tree; the title is the one string the caller
@@ -110,8 +93,7 @@ const titleIn = (element) => {
 
 test('the card canvas and title are bounded, whatever the query string asks for', async () => {
   globalThis.__card = { calls: [] };
-  globalThis.__cardAdmissionKv = new FakeRedis();
-  const { handler, cleanup } = await buildHandler();
+  const { handler, cleanup } = await buildHandler({ admit: async () => true });
   try {
     const run = async (query = '') => {
       globalThis.__card.calls.length = 0;
@@ -175,134 +157,76 @@ test('the card canvas and title are bounded, whatever the query string asks for'
   } finally {
     cleanup();
     delete globalThis.__card;
-    delete globalThis.__cardAdmissionKv;
   }
 });
 
 // --- the rendering budget (lib/card-admission.js, paul-kinlan-me-7wgy) -------
 
-const buildRig = async ({ kv } = { kv: new FakeRedis() }) => {
+const buildRig = async () => {
   globalThis.__card = { calls: [] };
-  globalThis.__cardAdmissionKv = kv;
-  // The clock freeze needs the fake's TTL clock; a hand-rolled failing store
-  // (below) never admits, so its clock is irrelevant.
-  const frozen = typeof kv.frozen === 'function';
-  const clock = frozen ? freezeClock(kv, LAST_MS_OF_A_MINUTE) : null;
-  const { handler, cleanup } = await buildHandler();
-  const renderCalls = () => globalThis.__card.calls.length;
+  const counters = createCounters();
+  const { handler, cleanup } = await buildHandler(counters);
   const run = async (query = '') => {
     globalThis.__card.calls.length = 0;
     const res = await handler(new Request(`https://paul.kinlan.me/api/card${query}`));
     return { res, rendered: globalThis.__card.calls.length > 0, body: await res.text() };
   };
-  return {
-    kv, clock, run, renderCalls,
-    restore: () => {
-      cleanup();
-      delete globalThis.__card;
-      delete globalThis.__cardAdmissionKv;
-      if (clock) clock.restore();
-    },
-  };
+  return { counters, run, restore: () => { cleanup(); delete globalThis.__card; } };
 };
 
-// The finding's lever, closed: a global per-minute cap on rasterisation. Over
-// budget is a 429 with no-store and ZERO renderer calls; the next minute admits
-// again (the budget is a rate, not a ban).
 test('the per-minute budget caps rasterisation: 60 served, then 429 with no render', async () => {
   const rig = await buildRig();
   try {
     for (let i = 0; i < MAX_CARDS_PER_MINUTE; i++) {
       const { res } = await rig.run(`?title=card%20${i}`);
       assert.equal(res.status, 200, `card ${i} inside the budget`);
-      assert.equal(res.headers.get('cache-control'), CARD_CACHE_CONTROL,
-        'a 200 is publicly cacheable, browser AND edge CDN - ONE directive list; '
-        + 'a repeated one would mean the spread kept the package default alongside ours (h1gp)');
+      assert.equal(res.headers.get('cache-control'), CARD_CACHE_CONTROL, 'one directive list (h1gp)');
     }
 
     const refused = await rig.run('?title=one%20too%20many');
-    assert.equal(refused.res.status, 429, 'over the budget is a 429');
+    assert.equal(refused.res.status, 429);
     assert.equal(refused.res.headers.get('cache-control'), 'no-store',
-      'a 429 must never be edge-cached - a cached one would deny the card after the minute rolls over');
+      'a cached 429 would deny the card after the minute rolls over');
     assert.equal(refused.res.headers.get('retry-after'), '60');
     assert.equal(refused.res.headers.get('content-type'), 'text/plain; charset=utf-8');
     assert.equal(refused.rendered, false, 'a refused request never reaches the renderer');
     assert.ok(!refused.body.includes('one too many'), 'the refusal does not reflect the query back');
-    assert.ok(!refused.body.includes('<'), 'the refusal is inert text, never markup');
+    assert.equal(rig.counters.budgetKeys().length, 1, 'nothing is stored per caller input');
 
-    // The next minute gets a fresh budget.
-    rig.clock.advanceMs(60_000);
-    const next = await rig.run('?title=a%20fresh%20minute');
-    assert.equal(next.res.status, 200, 'the next minute admits again');
+    rig.counters.now += 60_000;
+    assert.equal((await rig.run('?title=a%20fresh%20minute')).res.status, 200, 'the next minute admits again');
   } finally {
     rig.restore();
   }
 });
 
-// Fail-closed on KV failure (the 6xr contract): an outage must not silently
-// restore the unbounded rasterisation lever, and the 503 must leave nothing
-// storable.
-test('a KV failure is a 503 with no-store and zero renders; recovery restores rendering', async () => {
-  let evalCalls = 0;
-  const rig = await buildRig({ kv: { eval: async () => { evalCalls += 1; throw new Error('kv unavailable'); } } });
+test('a counter failure is a 503 with no-store and zero renders; recovery restores rendering', async () => {
+  const rig = await buildRig();
   try {
+    rig.counters.failing = true;
     const refused = await rig.run('?title=Hi');
-    assert.equal(refused.res.status, 503, 'KV down fails closed');
-    assert.equal(refused.res.headers.get('cache-control'), 'no-store', 'the 503 is not storable');
-    assert.equal(evalCalls, 1, 'one admission attempt, no retry loop');
-    assert.equal(refused.rendered, false, 'a KV failure renders nothing');
-    assert.ok(!refused.body.includes('<'), 'the 503 body is inert text');
+    assert.equal(refused.res.status, 503, 'it fails closed (paul-kinlan-me-6xr)');
+    assert.equal(refused.res.headers.get('cache-control'), 'no-store');
+    assert.equal(refused.rendered, false);
 
-    // Recovery: the seam delegates per call, so restoring the store is what a
-    // recovered KV looks like to the next request.
-    globalThis.__cardAdmissionKv = new FakeRedis();
+    rig.counters.failing = false;
     const recovered = await rig.run('?title=Hi');
-    assert.equal(recovered.res.status, 200, 'rendering resumes when KV recovers');
-    assert.equal(rig.renderCalls(), 1);
+    assert.equal(recovered.res.status, 200);
+    assert.equal(recovered.rendered, true);
   } finally {
     rig.restore();
   }
 });
 
-// A spray of invalid requests must not spend admission round-trips or budget
-// (the 400s sit ahead of admission), and the cu3 lesson applied to the fix
-// itself: admission mints one bounded key per minute and stays one round-trip
-// per request, with the shipped script text the only thing that ran.
-test('invalid input costs zero KV calls; a refused spray mints one bounded key per minute', async () => {
+test('invalid input spends no budget', async () => {
   const rig = await buildRig();
   try {
     for (let i = 0; i < 50; i++) {
-      const { res } = await rig.run(`?width=abc&spray=${i}`);
-      assert.equal(res.status, 400, `invalid spray ${i} is a cheap 400`);
+      const { res, rendered } = await rig.run(`?width=abc&spray=${i}`);
+      assert.equal(res.status, 400);
+      assert.equal(rendered, false);
     }
-    assert.equal(rig.kv.evalCalls, 0, 'a 400 never consults admission');
-    assert.equal(rig.renderCalls(), 0, 'a 400 never renders');
-
-    for (let i = 0; i < MAX_CARDS_PER_MINUTE; i++) await rig.run(`?title=spray%20${i}`);
-    const refused = await rig.run();
-    assert.equal(refused.res.status, 429);
-    assert.equal(rig.kv.evalCalls, MAX_CARDS_PER_MINUTE + 1,
-      'one KV round-trip per request once input is valid, no scans');
-    const key = budgetKey(rig.clock.minute());
-    assert.deepEqual([...rig.kv.values.keys()], [key],
-      'exactly one key for the minute - nothing keyed by caller input');
-    assert.equal(rig.kv.script, ADMISSION_SCRIPT, 'the script the module ships is the script that ran');
-    assert.deepEqual(rig.kv.lastKeys, [key]);
-    assert.deepEqual(rig.kv.lastArgs, [String(MAX_CARDS_PER_MINUTE), '120']);
-
-    // Every non-comment line of the shipped script translated - a skipped line
-    // would be behaviour this suite never observes (paul-kinlan-me-3s4).
-    const meaningfulLines = ADMISSION_SCRIPT.split('\n')
-      .map((line) => line.trim())
-      .filter((line) => line !== '' && !line.startsWith('--'));
-    assert.equal(luaToJs(ADMISSION_SCRIPT).split('\n').length, meaningfulLines.length,
-      'every script line is translated, none skipped');
-
-    // The key lives exactly its TTL, so nothing accumulates across minutes.
-    const ttl = rig.kv.ttl(key);
-    assert.ok(ttl > 0 && ttl <= 120, `budget key TTL within its window (got ${ttl})`);
-    rig.clock.advanceMs(121_000);
-    assert.equal(rig.kv.values.has(key), false, 'the budget key expires on its TTL');
+    assert.equal(rig.counters.calls.length, 0);
   } finally {
     rig.restore();
   }

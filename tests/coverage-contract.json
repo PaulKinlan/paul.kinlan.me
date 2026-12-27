@@ -2,26 +2,12 @@
   "findprevtitle.py": [
     "tests/findprevtitle.test.mjs"
   ],
-  "api/polymath.js": [
-    "tests/polymathjs-legacy.test.mjs"
-  ],
-  "api/polymath/ask.ts": [
-    "tests/polymath-ask.test.mjs"
-  ],
-  "lib/whatwg-flora.ts": [
-    "tests/whatwg-flora-order.test.mjs"
-  ],
   "api/user-agents.ts": [
-    "tests/user-agents.test.mjs",
-    "tests/user-agents-admission.test.mjs"
+    "tests/user-agents.test.mjs"
   ],
   "api/activitypub/inbox.ts": [
     "tests/activitypub-inbox-signature.test.mjs",
     "tests/handler-input-hardening.test.mjs"
-  ],
-  "api/activitypub/sendNote.ts": [
-    "tests/activitypub-send-note-auth.test.mjs",
-    "tests/activitypub-send-note-outbox.test.mjs"
   ],
   "api/activitypub/followers.ts": [
     "tests/activitypub-followers-page.test.mjs"
@@ -59,13 +45,6 @@
   ],
   "tools/browser-gate/run.mjs": [
     "tests/browser-gate-run.test.mjs"
-  ],
-  "middleware.ts": [
-    "tests/middleware-ua-quota.test.mjs"
-  ],
-  "vercel.json": [
-    "tests/vercel-ignore-command.test.mjs",
-    "tests/csp-contract.test.mjs"
   ],
   ".github/workflows/*": [
     "tests/workflow-action-pins.test.mjs"
@@ -177,21 +156,28 @@
     "tests/air-horner.test.mjs",
     "tests/content-alt-shard-s5.test.mjs"
   ],
-  "api/ask-paul.ts": [
-    "tests/ask-paul-error.test.mjs",
-    "tests/ask-paul-request.test.mjs",
-    "tests/ask-paul-admission.test.mjs"
-  ],
-  "lib/ask-paul-admission.js": [
-    "tests/ask-paul-admission.test.mjs"
-  ],
   "api/card.tsx": [
     "tests/card.test.mjs"
   ],
   "lib/card-admission.js": [
     "tests/card.test.mjs"
   ],
-  "lib/polymath-options.js": [
-    "tests/polymath-ask.test.mjs"
+  "lib/activitypub/sendNote.ts": [
+    "tests/activitypub-send-note.test.mjs"
+  ],
+  "lib/counter-store.js": [
+    "tests/counter-store.test.mjs"
+  ],
+  "lib/firestore.js": [
+    "tests/firestore.test.mjs"
+  ],
+  "lib/http.ts": [
+    "tests/http.test.mjs"
+  ],
+  "lib/redirects.js": [
+    "tests/redirects.test.mjs"
+  ],
+  "lib/site-headers.js": [
+    "tests/csp-contract.test.mjs"
   ]
 }

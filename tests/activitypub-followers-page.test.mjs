@@ -1,5 +1,4 @@
-// /followers is a public, unauthenticated rewrite (vercel.json:49) with no
-// middleware in front of it - middleware.ts's matcher excludes /api - so the
+// /followers is a public, unauthenticated route, so the
 // read it performs on the followers collection is paid for by whoever asks.
 // It used to read the whole collection per request and publish every actor in
 // one page with no Cache-Control (paul-kinlan-me-40ak, nightly factory row
@@ -12,7 +11,7 @@
 //   3. the response is edge-cacheable, and only after the reads succeeded - a
 //      storage failure answers 503 no-store and never advertises a cacheable
 //      200 (the fail-closed ordering of api/activitypub-html/render.ts).
-// The handler is TypeScript and initialises firebase-admin at import time, so
+// The handler is TypeScript and reads Firestore, so
 // it is bundled with esbuild and stubbed through a module stub, the same way
 // tests/activitypub-html-render-escape.test.mjs drives the renderer. Nothing
 // here touches the network. Run with:
@@ -30,43 +29,39 @@ import { build } from 'esbuild';
 // fail-closed path is exercised for real.
 const FIRESTORE_STUB = `
 const state = () => (globalThis.__followersPage ??= { docs: [], calls: [], fail: null });
-export default {
-  apps: [true],
-  firestore: () => ({
-    collection: (name) => {
-      const s = state();
-      s.calls.push(['collection', name]);
-      let offset = 0;
-      let limit = Infinity;
-      const query = {
-        select(what) { s.calls.push(['select', what]); return query; },
-        offset(n) { s.calls.push(['offset', n]); offset = n; return query; },
-        limit(n) { s.calls.push(['limit', n]); limit = n; return query; },
-        async get() {
-          s.calls.push(['get']);
-          if (s.fail === 'page') throw new Error('transient firestore failure');
-          const slice = s.docs.slice(offset, offset + limit);
-          return { size: slice.length, docs: slice.map((data) => ({ get: (key) => data[key] })) };
-        },
-        count() {
-          return {
-            async get() {
-              s.calls.push(['count']);
-              if (s.fail === 'count') throw new Error('transient firestore failure');
-              return { data: () => ({ count: s.docs.length }) };
-            }
-          };
-        }
-      };
-      return query;
-    }
-  })
-};
+export const firestore = () => ({
+  collection: (name) => {
+    const s = state();
+    s.calls.push(['collection', name]);
+    let offset = 0;
+    let limit = Infinity;
+    const query = {
+      select(what) { s.calls.push(['select', what]); return query; },
+      offset(n) { s.calls.push(['offset', n]); offset = n; return query; },
+      limit(n) { s.calls.push(['limit', n]); limit = n; return query; },
+      async get() {
+        s.calls.push(['get']);
+        if (s.fail === 'page') throw new Error('transient firestore failure');
+        const slice = s.docs.slice(offset, offset + limit);
+        return { size: slice.length, docs: slice.map((data) => ({ get: (key) => data[key] })) };
+      },
+      count() {
+        return {
+          async get() {
+            s.calls.push(['count']);
+            if (s.fail === 'count') throw new Error('transient firestore failure');
+            return { data: () => ({ count: s.docs.length }) };
+          }
+        };
+      }
+    };
+    return query;
+  }
+});
 `;
 
 const STUBS = {
-  '@vercel/node': 'export {};',
-  'firebase-admin': FIRESTORE_STUB
+  'firestore.js': FIRESTORE_STUB
 };
 
 const buildHandler = async () => {
@@ -81,9 +76,7 @@ const buildHandler = async () => {
     plugins: [{
       name: 'followers-page-stubs',
       setup(plugin) {
-        plugin.onResolve({ filter: /^(@vercel\/node|firebase-admin)$/ }, (args) => (
-          { path: args.path, namespace: 'stub' }
-        ));
+        plugin.onResolve({ filter: /\/firestore\.js$/ }, () => ({ path: 'firestore.js', namespace: 'stub' }));
         plugin.onLoad({ filter: /.*/, namespace: 'stub' },
           ({ path }) => ({ loader: 'js', contents: STUBS[path] }));
       }
@@ -130,7 +123,8 @@ test('the read is bounded: a 50-follower collection answers one 20-item page wit
     assert.equal(res.body.orderedItems.length, 20,
       'the page must be bounded - an unbounded get() would publish all 50');
     assert.equal(res.body.orderedItems[0], 'https://remote.example/users/1');
-    assert.equal(res.body.next, 'https://status.kinlan.me/users/paul/following?page=2');
+    assert.equal(res.body.id, 'https://paul.kinlan.me/followers?page=1');
+    assert.equal(res.body.next, 'https://paul.kinlan.me/followers?page=2');
 
     // The bound is real, not incidental: the handler asked for exactly one page.
     const calls = globalThis.__followersPage.calls;

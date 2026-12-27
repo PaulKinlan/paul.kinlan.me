@@ -51,8 +51,8 @@ test('plan: a site-coupled delta schedules exactly ONE build for the shared tree
 
 // --- serial, bounded, isolated ---------------------------------------------
 test('plan: every spec is bounded, serial, and gets the run evidence dir', () => {
-  const p = planFor('package.json'); // deps shared -> all nine
-  assert.equal(p.specs.length, 9);
+  const p = planFor('package.json'); // deps shared -> all seven
+  assert.equal(p.specs.length, 7);
   for (const s of p.specs) {
     assert.ok(Number.isFinite(s.timeoutSec) && s.timeoutSec > 0, `${s.spec} needs a timeout`);
     assert.equal(s.env.BROWSER_GATE_EVIDENCE_DIR, '<run-evidence-dir>', 'evidence is isolated per run');

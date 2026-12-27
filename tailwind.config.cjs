@@ -6,9 +6,8 @@
  *
  * Built with: npm run build:css  (tailwindcss CLI -> assets/css/tailwind.css)
  *
- * The generated assets/css/tailwind.css is committed on purpose: Vercel builds
- * this site with `hugo -D --gc`, which does NOT run `npm run build:css`, so the
- * committed file is the stylesheet production actually serves.
+ * The generated assets/css/tailwind.css is committed, so that a plain `hugo` run
+ * has a stylesheet. `npm run build` regenerates it.
  */
 
 const fs = require("fs");

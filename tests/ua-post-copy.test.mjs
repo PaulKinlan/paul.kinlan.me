@@ -44,7 +44,7 @@ test('the post summary describes the admitted sample, not every request', () => 
   assert.ok(summary && summary.length > 0, 'the post must keep a summary: it is the page description');
 
   // The defect this pins. "logs every request" / "all requests" stopped being true once
-  // middleware.ts capped admissions at MAX_NEW_UA_PER_MINUTE.
+  // the counters capped admissions at MAX_NEW_UA_PER_MINUTE.
   assert.doesNotMatch(summary, /\b(every|all)\s+(single\s+)?requests?\b/i, 'the summary must not promise every request');
   assert.doesNotMatch(summary, /\blogs?\s+(of\s+)?every\b/i, 'a blanket "logs every ..." claim is no longer true');
 

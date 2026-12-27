@@ -59,7 +59,7 @@ test('integrity: manifest is healthy against the specs on disk', () => {
 
 test('integrity: every tests/*.browser.mjs on disk is a mapped spec key that self-triggers and exists', () => {
   const onDisk = browserSpecsOnDisk(repoRoot);
-  assert.equal(onDisk.length, 9, 'expected the nine known browser specs');
+  assert.equal(onDisk.length, 7, 'expected the seven known browser specs');
   for (const spec of onDisk) {
     assert.ok(spec in manifest.specs, `${spec} is not in the manifest`);
     const triggers = expandTriggers(manifest, spec, manifest.specs[spec]);
@@ -87,34 +87,25 @@ test('select: a changed source module selects its mapped browser spec(s)', () =>
   assert.deepEqual(selectedSpecs('static/javascripts/share-button.js'), ['tests/share-button.browser.mjs']);
   assert.deepEqual(selectedSpecs('static/audio/airhorn.mp3'), ['tests/air-horner.browser.mjs']);
   assert.deepEqual(selectedSpecs('static/images/2026/something.png'), ['tests/image-hints.browser.mjs']);
-  assert.deepEqual(selectedSpecs('lib/ask-paul-answer.js'), [
-    'tests/ask-paul-error.browser.mjs',
-    'tests/ask-paul.xss.browser.mjs',
-  ]);
+  assert.deepEqual(selectedSpecs('lib/escape.js'), ['tests/activitypub-html.xss.browser.mjs']);
   assert.deepEqual(selectedSpecs('static/css/material.css'), ['tests/palette-demo.browser.mjs']);
 });
 
 // --- selection: shared input -> ALL affected specs --------------------------
 test('select: a shared input fans out to every affected spec', () => {
-  // vercel.json drives the three CSP xss specs.
-  assert.deepEqual(selectedSpecs('vercel.json'), [
-    'tests/activitypub-html.xss.browser.mjs',
-    'tests/ask-paul.xss.browser.mjs',
-    'tests/mentions.xss.browser.mjs',
-  ]);
-  // The lockfile pair is a shared 'deps' input: all nine.
-  assert.equal(selectedSpecs('package-lock.json').length, 9);
-  assert.equal(selectedSpecs('package.json').length, 9);
+  // The lockfile pair is a shared 'deps' input: all seven.
+  assert.equal(selectedSpecs('package-lock.json').length, 7);
+  assert.equal(selectedSpecs('package.json').length, 7);
   // A built-site surface is a shared 'site' input: the three site-coupled specs.
   assert.deepEqual(selectedSpecs('layouts/_default/baseof.html'), [
     'tests/air-horner.browser.mjs',
     'tests/image-hints.browser.mjs',
     'tests/palette-demo.browser.mjs',
   ]);
-  // The runner itself fans out to all nine (it changes how every spec runs).
-  assert.equal(selectedSpecs('tools/browser-gate/run.mjs').length, 9);
-  assert.equal(selectedSpecs('tools/browser-gate/evidence.mjs').length, 9);
-  assert.equal(selectedSpecs('.github/workflows/browser-gate.yml').length, 9);
+  // The runner itself fans out to all seven (it changes how every spec runs).
+  assert.equal(selectedSpecs('tools/browser-gate/run.mjs').length, 7);
+  assert.equal(selectedSpecs('tools/browser-gate/evidence.mjs').length, 7);
+  assert.equal(selectedSpecs('.github/workflows/browser-gate.yml').length, 7);
 });
 
 // --- selection: unrelated content -> NONE, with an explicit reason ----------

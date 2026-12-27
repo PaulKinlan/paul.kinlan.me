@@ -254,13 +254,13 @@ test('the actual inbox rejects a forged actor with 401 and makes no Firestore wr
       entryPoints: [new URL('../api/activitypub/inbox.ts', import.meta.url).pathname],
       bundle: true, platform: 'node', format: 'esm', write: false, logLevel: 'silent',
       plugins: [{ name: 'inbox-test-dependencies', setup(plugin) {
-        plugin.onResolve({ filter: /^firebase-admin$/ }, () => ({ path: 'firebase', namespace: 'test' }));
+        plugin.onResolve({ filter: /\/firestore\.js$/ }, () => ({ path: 'firebase', namespace: 'test' }));
         plugin.onResolve({ filter: /^uuid$/ }, () => ({ path: 'uuid', namespace: 'test' }));
         plugin.onResolve({ filter: /fetchActorInformation\.js$/ }, () => ({ path: 'actor-fetch', namespace: 'test' }));
         plugin.onLoad({ filter: /.*/, namespace: 'test' }, ({ path }) => ({ loader: 'js', contents: path === 'firebase' ?
-          `export default { apps: [true], firestore: () => ({ collection: () => ({
+          `export const firestore = () => ({ collection: () => ({
             doc: () => ({ set: async (...args) => globalThis.__inboxTest.writes.push(args) })
-          }) }) };` : path === 'uuid' ? 'export const v4 = () => "test-id";' :
+          }) });` : path === 'uuid' ? 'export const v4 = () => "test-id";' :
           'export const fetchActorInformation = async () => globalThis.__inboxTest.actor;'
         }));
       } }]
@@ -413,23 +413,23 @@ test('the actual inbox rejects a forged actor with 401 and makes no Firestore wr
       else delete process.env.PUBLIC_ORIGIN;
     }
 
-    // Trusted host via process.env.VERCEL_URL is accepted.
-    const prevVercel = process.env.VERCEL_URL;
+    // Trusted host via process.env.PUBLIC_ORIGIN is accepted.
+    const previousOrigin = process.env.PUBLIC_ORIGIN;
     try {
-      process.env.VERCEL_URL = 'preview-branch.vercel.app';
-      const { raw: vercelRaw, headers: vercelHeaders } = signedRequest(deletion, undefined, undefined, {
-        host: 'preview-branch.vercel.app',
-        url: 'https://preview-branch.vercel.app/inbox'
+      process.env.PUBLIC_ORIGIN = 'https://preview.example.workers.dev';
+      const { raw: previewRaw, headers: previewHeaders } = signedRequest(deletion, undefined, undefined, {
+        host: 'preview.example.workers.dev',
+        url: 'https://preview.example.workers.dev/inbox'
       });
-      const vercelReq = Object.assign(Readable.from([vercelRaw]),
-        { headers: vercelHeaders, method: 'POST', url: '/inbox' });
-      const vercelRes = { statusCode: 200, setHeader() {}, end(value) { this.body = value; return this; } };
-      await inbox(vercelReq, vercelRes);
-      assert.equal(vercelRes.statusCode, 200);
-      assert.equal(vercelRes.body, 'delete');
+      const previewReq = Object.assign(Readable.from([previewRaw]),
+        { headers: previewHeaders, method: 'POST', url: '/inbox' });
+      const previewRes = { statusCode: 200, setHeader() {}, end(value) { this.body = value; return this; } };
+      await inbox(previewReq, previewRes);
+      assert.equal(previewRes.statusCode, 200);
+      assert.equal(previewRes.body, 'delete');
     } finally {
-      if (prevVercel !== undefined) process.env.VERCEL_URL = prevVercel;
-      else delete process.env.VERCEL_URL;
+      if (previousOrigin !== undefined) process.env.PUBLIC_ORIGIN = previousOrigin;
+      else delete process.env.PUBLIC_ORIGIN;
     }
 
     // Untrusted x-forwarded-host fails closed with 401 even if host header matches.

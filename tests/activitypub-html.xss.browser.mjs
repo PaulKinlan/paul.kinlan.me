@@ -23,26 +23,19 @@ import puppeteer from 'puppeteer';
 import { evidencePath } from '../tools/browser-gate/evidence.mjs';
 
 const FIRESTORE_STUB = `
-export default {
-  apps: [true],
-  firestore: () => ({
-    collection: (name) => ({
-      doc: () => ({
-        collection: () => ({
-          get: async () => globalThis.__renderEscape.snapshot(name)
-        })
+export const firestore = () => ({
+  collection: (name) => ({
+    doc: () => ({
+      collection: () => ({
+        get: async () => globalThis.__renderEscape.snapshot(name)
       })
     })
   })
-};
+});
 `;
 
 const STUBS = {
-  '@vercel/node': 'export {};',
-  // The admission budget (paul-kinlan-me-stn4) is unit-tested elsewhere; this
-  // browser gate is about the markup, so the stub admits every request.
-  '@vercel/kv': 'export const kv = { eval: async () => [1] };',
-  'firebase-admin': FIRESTORE_STUB
+  'firestore.js': FIRESTORE_STUB
 };
 
 // A hostile like / announce / reply set: every federated URL and name carries
@@ -65,9 +58,7 @@ const buildHandler = async () => {
     plugins: [{
       name: 'render-xss-stubs',
       setup(plugin) {
-        plugin.onResolve({ filter: /^(@vercel\/node|@vercel\/kv|firebase-admin)$/ }, (args) => (
-          { path: args.path, namespace: 'stub' }
-        ));
+        plugin.onResolve({ filter: /\/firestore\.js$/ }, () => ({ path: 'firestore.js', namespace: 'stub' }));
         plugin.onLoad({ filter: /.*/, namespace: 'stub' },
           ({ path }) => ({ loader: 'js', contents: STUBS[path] }));
       }
@@ -75,7 +66,9 @@ const buildHandler = async () => {
   });
   const file = join(dir, 'handler.mjs');
   writeFileSync(file, built.outputFiles[0].contents);
-  const { default: handler } = await import(`file://${file}`);
+  const { createRenderHandler } = await import(`file://${file}`);
+  // The admission budget has its own suite (activitypub-html-render-admission).
+  const handler = createRenderHandler({ admit: async () => true });
   return {
     handler,
     cleanup: () => { rmSync(dir, { recursive: true, force: true }); delete globalThis.__renderEscape; }
@@ -91,7 +84,8 @@ const mockResponse = () => ({
   end(body) { this.ends += 1; this.body = body; return this; }
 });
 
-// Same CSP the site serves for every route (vercel.json).
+// The script rule of the site-wide CSP (lib/site-headers.js). The page itself is
+// served with a stricter one, so passing here does not depend on it.
 const CSP = "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; form-action 'self'; script-src 'self' 'unsafe-inline'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'";
 
 const server = createServer((_req, res) => {

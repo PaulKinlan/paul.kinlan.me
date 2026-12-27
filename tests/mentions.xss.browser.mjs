@@ -32,7 +32,8 @@ const HOSTILE_MENTION = {
   content: { text: '<script>window.__xss=5</script><img src=x onerror=window.__xss=6>' },
 };
 
-// Same CSP the site serves for every route (vercel.json).
+// The script rule of the site-wide CSP (lib/site-headers.js). The page itself is
+// served with a stricter one, so passing here does not depend on it.
 const CSP = "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; form-action 'self'; script-src 'self' 'unsafe-inline'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'";
 
 const server = createServer((_req, res) => {

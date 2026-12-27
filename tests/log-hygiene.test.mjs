@@ -1,4 +1,4 @@
-// The federation surface writes to Vercel's function log, which is kept and read
+// The federation surface writes to the Workers log, which is kept and read
 // during an incident. Nothing a remote peer controls may reach it raw:
 // paul-kinlan-me-0yz found the outbound signed request logging its own Signature
 // header, its covered headers and its body on every send, and actor/inbox URLs
@@ -232,7 +232,7 @@ test('every log site in the sender is covered by the capture above', async () =>
 // the peer id are peer-independent (an event code, a host, a hex digest), and the
 // request status is a number, so none of them is a leak - and each must survive.
 test('the event, the peer and the request status all survive the redaction', async () => {
-  for (const file of ['../api/activitypub/sendNote.ts', '../api/activitypub/inbox.ts']) {
+  for (const file of ['../lib/activitypub/sendNote.ts', '../api/activitypub/inbox.ts']) {
     const source = await readFile(new URL(file, import.meta.url), 'utf8');
     const carriesStatus = source
       .split('\n')

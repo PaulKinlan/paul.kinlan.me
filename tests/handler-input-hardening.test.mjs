@@ -1,5 +1,5 @@
 // Regression tests for request-input hardening in the two federation handlers
-// whose entry points are TypeScript and initialise firebase-admin at import time:
+// whose entry points are TypeScript and read or write Firestore:
 // api/activitypub-html/render.ts and api/activitypub/inbox.ts.
 //
 // A handler that throws is a 500 with an empty body, which is why every case
@@ -28,55 +28,48 @@ import { verifyInboxActivity } from '../lib/activitypub/utils/verifyInboxActivit
 // Deletes are recorded rather than performed: an Undo's whole effect is the row it
 // removes, and `messageSnapshot` is how a test says which row already exists.
 const FIRESTORE_STUB = `
-export default {
-  apps: [true],
-  firestore: () => ({
-    collection: (name) => ({
-      doc: (id) => {
-        const base = name + '/' + id;
-        return {
-          id: base,
-          get: async () => globalThis.__handlerInput.snapshot(),
-          set: async (value) => { globalThis.__handlerInput.writes.push({ path: base, value }); },
-          delete: async () => {
-            globalThis.__handlerInput.deletes.push(base);
-            return { path: base };
+export const firestore = () => ({
+  collection: (name) => ({
+    doc: (id) => {
+      const base = name + '/' + id;
+      return {
+        id: base,
+        get: async () => globalThis.__handlerInput.snapshot(),
+        set: async (value) => { globalThis.__handlerInput.writes.push({ path: base, value }); },
+        delete: async () => {
+          globalThis.__handlerInput.deletes.push(base);
+          return { path: base };
+        },
+        collection: () => ({
+          get: async () => {
+            // A refused request must not get this far: the read is recorded by
+            // the collection it would have read.
+            globalThis.__handlerInput.reads.push(base);
+            return globalThis.__handlerInput.snapshot(base);
           },
-          collection: () => ({
+          doc: (subId) => ({
+            id: base + '/messages/' + subId,
             get: async () => {
-              // A refused request must not get this far: the read is recorded by
-              // the collection it would have read.
-              globalThis.__handlerInput.reads.push(base);
-              return globalThis.__handlerInput.snapshot(base);
+              globalThis.__handlerInput.reads.push(base + '/messages/' + subId);
+              return globalThis.__handlerInput.messageSnapshot(base + '/messages/' + subId);
             },
-            doc: (subId) => ({
-              id: base + '/messages/' + subId,
-              get: async () => {
-                globalThis.__handlerInput.reads.push(base + '/messages/' + subId);
-                return globalThis.__handlerInput.messageSnapshot(base + '/messages/' + subId);
-              },
-              set: async (value) => {
-                globalThis.__handlerInput.writes.push({ path: base + '/messages/' + subId, value });
-              },
-              delete: async () => {
-                globalThis.__handlerInput.deletes.push(base + '/messages/' + subId);
-                return { path: base + '/messages/' + subId };
-              }
-            })
+            set: async (value) => {
+              globalThis.__handlerInput.writes.push({ path: base + '/messages/' + subId, value });
+            },
+            delete: async () => {
+              globalThis.__handlerInput.deletes.push(base + '/messages/' + subId);
+              return { path: base + '/messages/' + subId };
+            }
           })
-        };
-      }
-    })
+        })
+      };
+    }
   })
-};
+});
 `;
 
 const STUBS = {
-  '@vercel/node': 'export {};',
-  // render.ts admits through KV before reading (paul-kinlan-me-stn4); these
-  // tests are about request-input handling, so the stub admits every request.
-  '@vercel/kv': 'export const kv = { eval: async () => [1] };',
-  'firebase-admin': FIRESTORE_STUB,
+  'firestore.js': FIRESTORE_STUB,
   uuid: 'export const v4 = () => "test-uuid";',
   fetchActorInformation: 'export const fetchActorInformation = async () => globalThis.__handlerInput.actor;'
 };
@@ -94,9 +87,7 @@ const buildHandler = async (entry) => {
       name: 'handler-input-stubs',
       setup(plugin) {
         plugin.onResolve({ filter: /.*/ }, (args) => {
-          const key = args.path === '@vercel/node' ? '@vercel/node'
-            : args.path === '@vercel/kv' ? '@vercel/kv'
-            : args.path === 'firebase-admin' ? 'firebase-admin'
+          const key = /\/firestore\.js$/.test(args.path) ? 'firestore.js'
               : args.path === 'uuid' ? 'uuid'
                 : /fetchActorInformation\.js$/.test(args.path) ? 'fetchActorInformation' : null;
           return key ? { path: key, namespace: 'stub' } : undefined;
@@ -108,12 +99,14 @@ const buildHandler = async (entry) => {
   });
   const file = join(dir, 'handler.mjs');
   writeFileSync(file, built.outputFiles[0].contents);
-  const { default: handler } = await import(`file://${file}`);
+  const module = await import(`file://${file}`);
+  // render.ts takes its admission counters; its budget has its own suite.
+  const handler = module.default ?? module.createRenderHandler({ admit: async () => true });
   return { handler, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 };
 
-// A Vercel response stand-in that records every end(), including the ones the
-// Vercel helper `res.status(code).end(body)` makes.
+// A response stand-in that records every end(), including the ones the
+// helper `res.status(code).end(body)` makes.
 const mockResponse = () => ({
   statusCode: 0,
   headers: {},
