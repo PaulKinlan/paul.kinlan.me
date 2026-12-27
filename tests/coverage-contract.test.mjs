@@ -63,8 +63,7 @@ function importSpecifiers(source) {
 // to that exact file, or a quoted path naming it. The second form is how the edge-handler
 // suites load their module - tests/handler-input-hardening.test.mjs calls
 // `buildHandler('../api/activitypub-html/render.ts')` (suite-relative), and the esbuild
-// bundles name it REPO-relative ('api/ask-paul.ts' as an argv entry, `entryPoints:
-// ['api/polymath/ask.ts']`, `new URL('../api/...', import.meta.url)`). Before
+// bundles name it REPO-relative or through `new URL('../api/...', import.meta.url)`. Before
 // paul-kinlan-me-msqw only the suite-relative spelling was recognised, so four perfectly
 // good mappings looked unreferenced - the detector was blind, not the contract wrong.
 function referencesModule(suitePath, modulePath) {
@@ -77,16 +76,6 @@ function referencesModule(suitePath, modulePath) {
   const relativeSpecifier = relative(dirname(suitePath), modulePath).split(sep).join('/');
   return [`'${relativeSpecifier}'`, `"${relativeSpecifier}"`, `'${modulePath}'`, `"${modulePath}"`].some((literal) => source.includes(literal));
 }
-
-// Assets the fast gate cannot name. The contract may only point at `tests/*.test.mjs`
-// (asserted above), so an asset whose behaviour is exercised only by a browser spec has
-// no honest fast-gate home - and a FALSE mapping is worse than none, because it credits a
-// suite that does not execute the file (paul-kinlan-me-msqw). Each entry here is asserted
-// to be absent from the contract, so nobody can quietly re-add the placeholder, and the
-// spec that does exercise it is named so the coverage claim stays checkable.
-const browserGateAssets = {
-  'static/javascripts/ask-paul-ready.js': 'tests/ask-paul-error.browser.mjs',
-};
 
 test('coverage contract maps paths to non-empty lists of node test suites', () => {
   assert.ok(entries.length > 0, 'the contract must not be empty');
@@ -188,7 +177,7 @@ test('a module is placed only while its mapped suite actually ran', () => {
 // rather than by naming the file. Declared here instead of weakening the check below to
 // suites.some(), which is exactly what let a bogus suite ride along with a valid one
 // (paul-kinlan-me-5xw2, filed by the msqw reviewer): with some(), re-adding the bad
-// api/ask-paul.ts -> tests/ask-paul.test.mjs mapping passed 9/9 because three other
+// mapping of one route passed 9/9 because three other
 // mapped suites did reference the file.
 //
 // tests/activitypub-follow-docid.test.mjs is the one honest exception: it bundles
@@ -228,17 +217,6 @@ test('declared transitive mappings are mapped and still need the allowance', () 
       assert.ok(!referencesModule(suite, key),
         `${suite} now references ${key} directly - drop the transitive allowance so the rule applies again`);
     }
-  }
-});
-
-test('assets the fast gate cannot name are documented instead of falsely mapped', () => {
-  for (const [asset, browserSpec] of Object.entries(browserGateAssets)) {
-    assert.ok(existsSync(join(repoRoot, asset)), `${asset} no longer exists - drop its entry`);
-    assert.equal(contract[asset], undefined,
-      `${asset} must not be mapped: its behaviour is exercised only by ${browserSpec}, which the fast gate never runs`);
-    assert.ok(existsSync(join(repoRoot, browserSpec)), `${browserSpec} must exist`);
-    const spec = readFileSync(join(repoRoot, browserSpec), 'utf8');
-    assert.ok(spec.includes(asset), `${browserSpec} must reference ${asset} for the claim to be checkable`);
   }
 });
 

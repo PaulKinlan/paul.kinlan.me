@@ -2,7 +2,7 @@
   "$comment": [
     "Browser-gate selector manifest (paul-kinlan-me-1i3). The reviewed changed-path ->",
     "browser-spec contract the architect verdict on that bead requires: every one of the",
-    "nine tests/*.browser.mjs evidence gates maps to itself and to the source surfaces it",
+    "seven tests/*.browser.mjs evidence gates maps to itself and to the source surfaces it",
     "drives; shared inputs (built-site surfaces, the lockfile pair, this runner) fan out",
     "to every affected spec; unrelated paths are ignored EXPLICITLY, with a reason that",
     "the selector records - never silently treated as covered; and any path that matches",
@@ -49,7 +49,6 @@
       "assets/**",
       "data/**",
       "config.toml",
-      "config.json",
       "tailwind.config.cjs"
     ],
     "deps": [
@@ -71,7 +70,6 @@
         "tests/activitypub-html.xss.browser.mjs",
         "api/activitypub-html/**",
         "lib/escape.js",
-        "vercel.json",
         "tsconfig.json"
       ]
     },
@@ -85,30 +83,6 @@
         "static/audio/**",
         "content/projects/airhorner-customelement.markdown",
         "content/projects/jakehorner.markdown"
-      ]
-    },
-    "tests/ask-paul-error.browser.mjs": {
-      "siteCoupled": false,
-      "timeoutSec": 300,
-      "shared": ["deps", "runner"],
-      "triggers": [
-        "tests/ask-paul-error.browser.mjs",
-        "api/ask-paul.ts",
-        "lib/ask-paul-answer.js",
-        "lib/ask-paul-request.js",
-        "lib/escape.js",
-        "lib/whatwg-flora.ts",
-        "tsconfig.json"
-      ]
-    },
-    "tests/ask-paul.xss.browser.mjs": {
-      "siteCoupled": false,
-      "timeoutSec": 300,
-      "shared": ["deps", "runner"],
-      "triggers": [
-        "tests/ask-paul.xss.browser.mjs",
-        "lib/ask-paul-answer.js",
-        "vercel.json"
       ]
     },
     "tests/image-hints.browser.mjs": {
@@ -138,8 +112,7 @@
       "shared": ["deps", "runner"],
       "triggers": [
         "tests/mentions.xss.browser.mjs",
-        "api/mentions.js",
-        "vercel.json"
+        "api/mentions.js"
       ]
     },
     "tests/palette-demo.browser.mjs": {
@@ -169,15 +142,15 @@
     },
     {
       "paths": ["api/**"],
-      "reason": "api: the modules browser specs actually drive (mentions.js, ask-paul.ts, activitypub-html/) are spec triggers; every other endpoint is server-side, covered by the node tier, and never loaded by a browser page"
+      "reason": "api: the modules browser specs actually drive (mentions.js, activitypub-html/) are spec triggers; every other endpoint is server-side, covered by the node tier, and never loaded by a browser page"
     },
     {
       "paths": ["lib/**"],
-      "reason": "lib: the modules browser specs import (ask-paul-answer.js, ask-paul-request.js, escape.js, whatwg-flora.ts) are spec triggers; the rest is server-side, covered by the node tier"
+      "reason": "lib: escape.js, which browser specs exercise, is a spec trigger; the rest is server-side, covered by the node tier"
     },
     {
-      "paths": ["middleware.ts"],
-      "reason": "edge middleware (UA quota/translation): covered by tests/middleware-ua-quota.test.mjs; no browser spec loads it"
+      "paths": ["worker/**", "wrangler.jsonc"],
+      "reason": "the Worker that serves the site and its deployment settings: no browser spec loads them"
     },
     {
       "paths": ["archetypes/**"],
@@ -200,21 +173,19 @@
       "reason": "one-off local scripts: not part of the built site and not loaded by any spec"
     },
     {
-      "paths": [".gitignore", ".prettierignore", ".nowignore", ".hugo_build.lock", ".impeccable/**", ".vscode/**"],
-      "reason": "editor/VCS/local-state files: no effect on the built site or on any spec (.nowignore affects deploy packaging only, which no spec asserts)"
+      "paths": [".gitignore", ".prettierignore", ".hugo_build.lock", ".impeccable/**", ".vscode/**"],
+      "reason": "editor/VCS/local-state files: no effect on the built site or on any spec"
     },
     {
-      "paths": ["README.md"],
+      "paths": ["README.md", "THREAT_MODEL.md"],
       "reason": "documentation: not loaded by the built site or any spec"
     }
   ],
   "ciPaths": [
     ".github/workflows/browser-gate.yml",
     "api/activitypub-html/**",
-    "api/ask-paul.ts",
     "api/mentions.js",
     "assets/**",
-    "config.json",
     "config.toml",
     "content/2015-09-11-future-of-web-on-mobile-coldfront-conf.markdown",
     "content/2016-11-29-material-color-pallette.markdown",
@@ -224,18 +195,13 @@
     "content/projects/jakehorner.markdown",
     "data/**",
     "layouts/**",
-    "lib/ask-paul-answer.js",
-    "lib/ask-paul-request.js",
     "lib/escape.js",
-    "lib/whatwg-flora.ts",
     "package-lock.json",
     "package.json",
     "static/**",
     "tailwind.config.cjs",
     "tests/activitypub-html.xss.browser.mjs",
     "tests/air-horner.browser.mjs",
-    "tests/ask-paul-error.browser.mjs",
-    "tests/ask-paul.xss.browser.mjs",
     "tests/image-hints.browser.mjs",
     "tests/mentions-input.browser.mjs",
     "tests/mentions.xss.browser.mjs",
@@ -243,7 +209,6 @@
     "tests/share-button.browser.mjs",
     "tools/browser-gate.sh",
     "tools/browser-gate/**",
-    "tsconfig.json",
-    "vercel.json"
+    "tsconfig.json"
   ]
 }

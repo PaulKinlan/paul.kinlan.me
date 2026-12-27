@@ -1,0 +1,54 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "paul-kinlan-me",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-17",
+  "upload_source_maps": true,
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    // Pages go through the Worker for redirects and visitor statistics. The large
+    // static directories skip it, which makes them free to serve.
+    "run_worker_first": [
+      "/*",
+      "!/audio/*",
+      "!/css/*",
+      "!/images/*",
+      "!/javascripts/*",
+      "!/life/*",
+      "!/videos/*",
+      "!/favicon.png",
+      "!/sw.js"
+    ]
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "COUNTERS", "class_name": "Counters" }]
+  },
+  "exports": {
+    "Counters": { "type": "durable-object", "storage": "sqlite" },
+    "CachedApi": { "type": "worker", "cache": { "enabled": true } }
+  },
+  "triggers": {
+    "crons": ["0 * * * *"]
+  },
+  "vars": {
+    // "on" makes the hourly cron deliver new posts to ActivityPub followers. Only
+    // one deployment may do that: turn Vercel's cron off before turning this on.
+    "SEND_NOTES": "off",
+    // The preview's own origin, trusted like paul.kinlan.me.
+    "PUBLIC_ORIGIN": "https://paul-kinlan-me.kinlan-test.workers.dev"
+  },
+  "secrets": {
+    "required": [
+      "ACTIVITYPUB_PUBLIC_KEY",
+      "ACTIVITYPUB_PRIVATE_KEY",
+      "NEXT_PUBLIC_FIREBASE_PROJECT_ID",
+      "FIREBASE_CLIENT_EMAIL",
+      "FIREBASE_PRIVATE_KEY"
+    ]
+  },
+  "observability": {
+    "enabled": true,
+    "traces": { "enabled": true }
+  }
+}

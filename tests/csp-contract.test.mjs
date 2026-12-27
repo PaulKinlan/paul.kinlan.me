@@ -6,10 +6,8 @@
 // any browser interpretation.
 //
 // The site-wide policy stays permissive ON PURPOSE: authored posts embed demo
-// <script> through goldmark unsafe=true (9 pages at review time) and the
-// ask-paul edge page renders its own inline scripts - a blanket
-// no-unsafe-inline CSP blocked Paul's authored content and the ask-paul UI
-// (review FAIL on b0d7e164). 'unsafe-inline' there is a documented accepted
+// <script> through goldmark unsafe=true (9 pages at review time), and a blanket
+// no-unsafe-inline CSP blocked Paul's authored content (review FAIL on b0d7e164). 'unsafe-inline' there is a documented accepted
 // risk for first-party authored content; the injection surface the audit row
 // targets (third-party federation HTML) is covered by the strict path rule.
 //
@@ -22,94 +20,45 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { pathToRegexp } from 'path-to-regexp';
+import { SITE_HEADERS, THIRD_PARTY_CONTENT_HEADERS, headersFor, renderHeadersFile } from '../lib/site-headers.js';
 
 const layoutsRoot = new URL('../layouts', import.meta.url).pathname;
-const vercel = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'));
-
-const cspValue = (rule) => rule.headers.find((h) => h.key === 'Content-Security-Policy')?.value;
-const cspRules = vercel.headers.filter((h) => h.headers.some((x) => x.key === 'Content-Security-Policy'));
-
-// The federation renderers allow NO script execution at all (no script
-// directive + default-src 'none'). /ask-paul (f4y2) renders first-party app
-// scripts only: script-src 'self', never 'unsafe-inline', never a third-party
-// script host - the page renders third-party model output.
-const STRICT_SOURCES = ['/(api/activitypub-html.*|api/mentions.*)'];
-// paul-kinlan-me-dp5q: the page is served at TWO URLs. vercel.json rewrites only
-// the exact path /ask-paul, and a Vercel api/ file is also reachable at its own
-// path (/api/ask-paul), which the middleware matcher deliberately excludes from
-// /api. The original '/(ask-paul.*)' matched the first and not the second, so a
-// request to /api/ask-paul inherited the catch-all policy ('unsafe-inline' plus
-// three third-party script hosts). The rule must therefore cover both, and the
-// test below derives the second URL from the rewrite rather than assuming it.
-const ASK_PAUL_SOURCE = '/(ask-paul.*|api/ask-paul.*)';
+const globalCsp = SITE_HEADERS['Content-Security-Policy'];
 
 test('the third-party-content renderers get a CSP that forbids all script execution', () => {
-  for (const source of STRICT_SOURCES) {
-    const rule = cspRules.find((r) => r.source === source);
-    assert.ok(rule, `a dedicated CSP rule must exist for ${source}`);
-    const csp = cspValue(rule);
-    assert.match(csp, /default-src 'none'/, `${source}: default-src must be 'none'`);
-    assert.doesNotMatch(csp, /script-src|script-src-elem|script-src-attr/, `${source}: no script directive of any kind - combined with default-src 'none', no script can execute`);
-    // style-src 'unsafe-inline' is deliberately present (the page's <style>
-    // block): style injection cannot execute script, and script execution is
-    // what the audit row targets.
+  const csp = THIRD_PARTY_CONTENT_HEADERS['Content-Security-Policy'];
+  assert.match(csp, /default-src 'none'/);
+  // style-src 'unsafe-inline' is deliberately present (the pages' <style> block):
+  // injected styles cannot execute script.
+  assert.doesNotMatch(csp, /script-src/, "with default-src 'none', no script directive means no script can execute");
+});
+
+// The extension forms are served too (worker/index.ts), so a policy that matched
+// only the short path would leave the same page unprotected at its other URL
+// (paul-kinlan-me-dp5q).
+test('every URL those pages are served at gets the strict policy, and no other URL does', () => {
+  for (const path of ['/api/activitypub-html/render', '/api/activitypub-html/render.ts', '/api/mentions', '/api/mentions.js']) {
+    assert.equal(headersFor(path), THIRD_PARTY_CONTENT_HEADERS, path);
+  }
+  for (const path of ['/', '/a-post/', '/paul', '/api/card', '/api/user-agents', '/a/api/mentions']) {
+    assert.equal(headersFor(path), SITE_HEADERS, path);
   }
 });
 
-test('the strict rules precede the site-wide rule, so the specific paths win', () => {
-  const orderedSources = vercel.headers.map((r) => r.source);
-  const globalIndex = orderedSources.indexOf('/(.*)');
-  assert.ok(globalIndex !== -1, 'the catch-all rule exists');
-  for (const source of [...STRICT_SOURCES, ASK_PAUL_SOURCE]) {
-    const index = orderedSources.indexOf(source);
-    assert.ok(index !== -1, `${source}: rule exists`);
-    assert.ok(index < globalIndex, `${source}: strict rule must be defined before the catch-all`);
+test('the generated _headers file puts the site headers on every static file', () => {
+  const [site, activity] = renderHeadersFile().split('\n\n');
+  assert.equal(site.split('\n')[0], '/*');
+  for (const [name, value] of Object.entries(SITE_HEADERS)) {
+    const line = `  ${name}: ${value}`;
+    assert.ok(site.split('\n').includes(line), `${name} is in the file`);
+    assert.ok(line.length <= 2000, `${name}: Cloudflare ignores a _headers line over 2,000 characters`);
   }
-});
-
-test('the ask-paul model-output page allows only first-party scripts', () => {
-  const rule = cspRules.find((r) => r.source === ASK_PAUL_SOURCE);
-  assert.ok(rule, 'a dedicated CSP rule must exist for /ask-paul');
-  const csp = cspValue(rule);
-  assert.match(csp, /script-src 'self'/, '/ask-paul: only same-origin scripts');
-  assert.doesNotMatch(/script-src\s+[^;]*/.exec(csp)?.[0] ?? '', /'unsafe-inline'|https:\/\//,
-    '/ask-paul: no inline scripts and no third-party script hosts');
-});
-
-// paul-kinlan-me-dp5q: the contract asserted the RULE (its contents, its order)
-// but never that the rule's pattern MATCHES a URL the page is served at, which is
-// how a strict policy sat next to an unprotected path for weeks. The matcher is
-// the one Vercel itself uses for `source` (path-to-regexp, pinned by the
-// @vercel/routing-utils override), not a hand-written model of it.
-test('every URL a model-output page is served at is matched by its strict rule', () => {
-  const matches = (source, url) => pathToRegexp(source).test(url);
-
-  // The second URL is DERIVED: whatever vercel.json rewrites /ask-paul to must
-  // also be protected, so renaming the function cannot silently reopen the hole.
-  const askPaulRewrite = vercel.rewrites.find((r) => r.source === '/ask-paul');
-  assert.ok(askPaulRewrite, 'vercel.json rewrites /ask-paul to its function');
-  const servedPath = askPaulRewrite.destination.replace(/\.tsx?$/, '');
-  assert.match(servedPath, /^\/api\//, `the rewrite points at an api function (got ${servedPath})`);
-
-  for (const [label, source, urls] of [
-    ['/ask-paul page', ASK_PAUL_SOURCE, ['/ask-paul', '/ask-paul/', servedPath]],
-    ['federation renderers', STRICT_SOURCES[0], ['/api/activitypub-html', '/api/mentions']],
-  ]) {
-    for (const url of urls) {
-      assert.ok(matches(source, url),
-        `${label}: ${source} must match ${url} - an unmatched served path inherits the catch-all policy ('unsafe-inline' and third-party script hosts)`);
-    }
-  }
-
-  // The same check must FAIL for the pattern this bead replaced, so the assertion
-  // is known to be able to catch the regression rather than passing vacuously.
-  assert.equal(pathToRegexp('/(ask-paul.*)').test(servedPath), false,
-    'the pre-dp5q pattern did not match the function path - the regression this test guards');
+  assert.equal(activity.trim(), '/*.ajson\n  Content-Type: application/activity+json');
+  assert.match(JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).scripts.build,
+    /tools\/write-headers\.mjs/, 'the build writes it');
 });
 
 test('the site-wide rule stays usable for authored content', () => {
-  const globalCsp = cspValue(vercel.headers.find((r) => r.source === '/(.*)'));
   assert.match(globalCsp, /script-src 'self' 'unsafe-inline'/,
     'authored posts embed demo scripts (goldmark unsafe=true), so the global rule keeps inline execution for first-party content');
   assert.match(globalCsp, /'inline-speculation-rules'/, 'speculation rules stay authorised');
@@ -202,8 +151,6 @@ const frameSourceAllows = (csp, src) => {
 };
 
 test('every authored iframe is frameable under the site-wide CSP', () => {
-  const globalCsp = cspValue(vercel.headers.find((r) => r.source === '/(.*)'));
-
   const blocked = [];
   for (const file of [...contentFiles, ...htmlFiles]) {
     const source = stripNonProse(readFileSync(file, 'utf8'));
@@ -282,7 +229,6 @@ test('layouts ship no inline executable scripts and no on*= handler attributes',
 });
 
 test('external script tags only reference hosts the global script-src allowlist names', () => {
-  const globalCsp = cspValue(vercel.headers.find((r) => r.source === '/(.*)'));
   const external = [];
   for (const file of htmlFiles) {
     const source = readFileSync(file, 'utf8');

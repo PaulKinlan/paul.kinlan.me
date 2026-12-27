@@ -2,19 +2,11 @@
   "name": "paul.kinlan.me",
   "description": "Paul Kinlan's personal website",
   "dependencies": {
-    "@firebase/app-types": "^0.9.0",
-    "@polymath-ai/client": "^1.1.2",
-    "@polymath-ai/host": "^0.0.2",
-    "@vercel/analytics": "^1.0.0",
-    "@vercel/edge": "^0.2.7",
-    "@vercel/kv": "^3.0.0",
-    "@vercel/og": "^1.0.3",
+    "@cf-wasm/og": "^0.8.1",
     "activitypub-core-types": "^0.0.363",
     "file-drop-element": "^1.0.1",
-    "firebase-admin": "^12.0.0",
-    "multiparty": "^4.3.1",
-    "node-fetch": "^2.6.1",
     "pinch-zoom-element": "^1.1.1",
+    "react": "^19.3.1",
     "uuid": "^9.0.0",
     "whatwg-flora-tmpl": "^1.0.3"
   },
@@ -22,37 +14,15 @@
     "@tailwindcss/container-queries": "^0.1.1",
     "@tailwindcss/forms": "^0.5.11",
     "@tailwindcss/typography": "^0.5.20",
-    "@types/multiparty": "^0.0.33",
     "@types/uuid": "^9.0.8",
-    "@vercel/node": "^2.9.10",
+    "esbuild": "^0.28.2",
     "hugo-bin": "^0.97.0",
     "puppeteer": "^24.1.0",
     "tailwindcss": "^3.4.18",
     "typescript": "^4.9.5",
-    "vercel": "^28.11.0"
+    "wrangler": "^4.177.0"
   },
   "overrides": {
-    "axios": "^1.20.0",
-    "follow-redirects": "^1.16.2",
-    "form-data": "^4.0.6",
-    "node-forge": "^1.4.1",
-    "@tootallnate/once": "^2.0.1",
-    "protobufjs": "^7.6.3",
-    "fast-xml-parser": "^4.5.5",
-    "@fastify/busboy": "^3.2.2",
-    "fflate": "^0.7.5",
-    "@polymath-ai/types": "2.0.0",
-    "@polymath-ai/validation": "2.0.0",
-    "@vercel/static-config": {
-      "ajv": "^8.18.0"
-    },
-    "@vercel/routing-utils": {
-      "ajv": "^6.14.0",
-      "path-to-regexp": "^6.3.0"
-    },
-    "@vercel/redwood": {
-      "semver": "^6.3.1"
-    },
     "micromatch": {
       "picomatch": "^2.3.2"
     }
@@ -60,7 +30,10 @@
   "scripts": {
     "build:css": "tailwindcss -c tailwind.config.cjs -i assets/css/tailwind.src.css -o assets/css/tailwind.css --minify",
     "dev": "npm run build:css && hugo server -D",
-    "build": "npm run build:css && hugo"
+    "build": "npm run build:css && hugo -D && node tools/write-headers.mjs",
+    "preview": "wrangler dev",
+    "types": "wrangler types worker/env.d.ts",
+    "deploy": "wrangler deploy"
   },
   "type": "module"
 }

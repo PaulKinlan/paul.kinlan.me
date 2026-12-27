@@ -109,7 +109,7 @@ test('escapeHtml and safeUrl behave as the renderer depends on them', () => {
 // The upstream transport is a parameter, so none of these tests touch the
 // network.
 
-// A PassThrough stands in for the Vercel response: the handler both res.end()s
+// A PassThrough stands in for the response: the handler both res.end()s
 // and pipes a stream into it, and both have to be observable.
 const mockResponse = () => {
   const res = new PassThrough();

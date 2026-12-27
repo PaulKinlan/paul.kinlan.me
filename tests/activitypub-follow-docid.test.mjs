@@ -27,42 +27,38 @@ import { build } from 'esbuild';
 import { Sha256Signer } from '../lib/http-signature/index.js';
 
 const FIRESTORE_STUB = `
-export default {
-  apps: [true],
-  firestore: () => ({
-    collection: (name) => ({
-      doc: (id) => {
-        const base = name + '/' + id;
-        return {
-          id: base,
-          get: async () => {
-            globalThis.__followDoc.reads.push(base);
-            return globalThis.__followDoc.existing.has(base)
-              ? { exists: true, data: () => globalThis.__followDoc.existing.get(base) }
-              : { exists: false, data: () => ({}) };
-          },
-          set: async (value) => { globalThis.__followDoc.writes.push(base); },
-          delete: async () => {
-            globalThis.__followDoc.deletes.push(base);
-            return { path: base };
-          },
-          collection: () => ({
-            get: async () => ({ size: 0, docs: [] }),
-            doc: (subId) => ({
-              get: async () => ({ exists: false, data: () => ({}) }),
-              set: async () => {},
-              delete: async () => ({ path: base + '/messages/' + subId })
-            })
+export const firestore = () => ({
+  collection: (name) => ({
+    doc: (id) => {
+      const base = name + '/' + id;
+      return {
+        id: base,
+        get: async () => {
+          globalThis.__followDoc.reads.push(base);
+          return globalThis.__followDoc.existing.has(base)
+            ? { exists: true, data: () => globalThis.__followDoc.existing.get(base) }
+            : { exists: false, data: () => ({}) };
+        },
+        set: async (value) => { globalThis.__followDoc.writes.push(base); },
+        delete: async () => {
+          globalThis.__followDoc.deletes.push(base);
+          return { path: base };
+        },
+        collection: () => ({
+          get: async () => ({ size: 0, docs: [] }),
+          doc: (subId) => ({
+            get: async () => ({ exists: false, data: () => ({}) }),
+            set: async () => {},
+            delete: async () => ({ path: base + '/messages/' + subId })
           })
-        };
-      }
-    })
+        })
+      };
+    }
   })
-};
+});
 `;
 
 const STUBS = {
-  '@vercel/node': 'export {};',
   // The Follow is accepted only after validateFollowerInbox() passes; the real
   // one resolves DNS, so it is stubbed here and the case under test is the
   // document id, not inbox safety (that is tests/activitypub-ssrf.test.mjs).
@@ -74,7 +70,7 @@ const STUBS = {
   'sendSignedRequest.js': 'export async function sendSignedRequest(inbox, activity) {'
     + ' globalThis.__followDoc.sent.push(String(inbox));'
     + ' return { status: 202, statusText: "Accepted", text: async () => "" }; }',
-  'firebase-admin': FIRESTORE_STUB,
+  'firestore.js': FIRESTORE_STUB,
   uuid: 'export const v4 = () => "test-uuid";',
   fetchActorInformation: 'export const fetchActorInformation = async () => globalThis.__followDoc.actor;'
 };
@@ -95,7 +91,8 @@ const buildHandler = async () => {
           const key = STUBS[args.path] !== undefined ? args.path
             : /guardedFetch\.js$/.test(args.path) ? 'guardedFetch.js'
               : /sendSignedRequest\.js$/.test(args.path) ? 'sendSignedRequest.js'
-                : /fetchActorInformation\.js$/.test(args.path) ? 'fetchActorInformation' : null;
+                : /fetchActorInformation\.js$/.test(args.path) ? 'fetchActorInformation'
+                  : /\/firestore\.js$/.test(args.path) ? 'firestore.js' : null;
           return key ? { path: key, namespace: 'stub' } : undefined;
         });
         plugin.onLoad({ filter: /.*/, namespace: 'stub' },

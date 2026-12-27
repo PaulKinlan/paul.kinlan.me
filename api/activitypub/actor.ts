@@ -1,12 +1,12 @@
-import type { VercelRequest, VercelResponse } from '@vercel/node';
+import type { ApiRequest, ApiResponse } from '../../lib/http.js';
 
-export default function (req: VercelRequest, res: VercelResponse) {
+export default function (req: ApiRequest, res: ApiResponse) {
   const { headers } = req;
 
   if ("accept" in headers) {
     const accept = headers["accept"];
     if (accept != null && accept.split(",").indexOf("text/html") > -1) {
-      return res.redirect(302, "https://paul.kinlan.me/").end();
+      return res.status(302).setHeader("Location", "https://paul.kinlan.me/").end();
     }
   }
 

@@ -1,25 +1,13 @@
-import type { VercelRequest, VercelResponse } from '@vercel/node';
-import admin from 'firebase-admin';
+import type { ApiRequest, ApiResponse } from '../../lib/http.js';
+import { firestore } from '../../lib/firestore.js';
 
 
-if (!admin.apps.length) {
-  admin.initializeApp({
-    credential: admin.credential.cert({
-      projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
-      clientEmail: process.env.FIREBASE_CLIENT_EMAIL,
-      privateKey: process.env.FIREBASE_PRIVATE_KEY?.replace(/\\n/g, '\n')
-    })
-  });
-}
+const db = firestore();
 
-const db = admin.firestore();
-
-// /followers is a public rewrite (vercel.json:49) onto this handler, and
-// middleware.ts deliberately excludes /api, so nothing upstream of it is
-// rate-limited or cached. It used to read the WHOLE followers collection on
-// every request (`select("actor").get()`) and publish every actor in one
-// OrderedCollectionPage with no Cache-Control: read cost and response size
-// grew linearly with follower count, unauthenticated and uncached
+// /followers is public and unauthenticated. It used to read the WHOLE followers
+// collection on every request (`select("actor").get()`) and publish every actor in
+// one OrderedCollectionPage with no Cache-Control: read cost and response size
+// grew linearly with follower count, uncached
 // (paul-kinlan-me-40ak, nightly factory row tm-unbounded-follower-collection-read).
 //
 // So the read is now paged, the page count is bounded, and the response is
@@ -45,7 +33,7 @@ export function parsePage(raw: unknown): number | null {
   return page > MAX_PAGE ? null : page;
 }
 
-export default async function (req: VercelRequest, res: VercelResponse) {
+export default async function (req: ApiRequest, res: ApiResponse) {
   const page = parsePage(req.query?.page);
   if (page === null) {
     res.statusCode = 400;

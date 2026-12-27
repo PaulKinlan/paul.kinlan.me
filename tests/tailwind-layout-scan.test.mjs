@@ -1,7 +1,6 @@
 // Guard for bead paul-kinlan-me-wng: layouts/** must not be scanned as prose.
 //
-// assets/css/tailwind.css is generated but committed (Vercel builds the site
-// with `hugo -D --gc`, which never runs `npm run build:css`), so whatever words
+// assets/css/tailwind.css is generated and committed, so whatever words
 // Tailwind treats as class candidates are what production serves. While
 // `layouts/**/*.html` was scanned as raw text, every English word in a template
 // or template comment that is also a utility name compiled into that file:

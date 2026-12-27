@@ -18,9 +18,11 @@ source/stylesheets/screen.css
 vendor
 node_modules
 resources/
-.vercel
 auth.json
 content/en/2019-10-20-podroll.markdown
 static/javascripts/comlink
 __pycache__/
 *.pyc
+worker/env.d.ts
+.wrangler
+.dev.vars

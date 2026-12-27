@@ -1,6 +1,6 @@
-import type { VercelRequest, VercelResponse } from '@vercel/node';
+import type { ApiRequest, ApiResponse } from '../../lib/http.js';
 
-export default function (req: VercelRequest, res: VercelResponse) {
+export default function (req: ApiRequest, res: ApiResponse) {
   res.statusCode = 200;
   res.setHeader("Content-Type", `application/json`);
   res.json({

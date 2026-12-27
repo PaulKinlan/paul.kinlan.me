@@ -8,7 +8,7 @@
 //   2. safeUrl anything that becomes an href or src, dropping every scheme
 //      except http(s), so a federated `javascript:` or `data:` URL renders
 //      inert instead of becoming an executable anchor on this domain.
-// The handler is TypeScript and initialises firebase-admin at import time, so
+// The handler is TypeScript and reads Firestore, so
 // it is bundled with esbuild and stubbed through globalThis, the same way
 // tests/handler-input-hardening.test.mjs drives it. Nothing here touches the
 // network or a browser. Run with: node --test tests/activitypub-html-render-escape.test.mjs
@@ -21,35 +21,27 @@ import { test } from 'node:test';
 import { build } from 'esbuild';
 
 const FIRESTORE_STUB = `
-export default {
-  apps: [true],
-  firestore: () => ({
-    collection: (name) => ({
-      doc: () => ({
-        collection: () => ({
-          get: async () => {
-            globalThis.__renderEscape?.events?.push('enter:' + name);
-            if (globalThis.__renderEscape?.failCollection === name) {
-              throw new Error('transient firestore failure');
-            }
-            await new Promise((resolve) => setTimeout(resolve, 5));
-            globalThis.__renderEscape?.events?.push('exit:' + name);
-            return globalThis.__renderEscape.snapshot(name);
+export const firestore = () => ({
+  collection: (name) => ({
+    doc: () => ({
+      collection: () => ({
+        get: async () => {
+          globalThis.__renderEscape?.events?.push('enter:' + name);
+          if (globalThis.__renderEscape?.failCollection === name) {
+            throw new Error('transient firestore failure');
           }
-        })
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          globalThis.__renderEscape?.events?.push('exit:' + name);
+          return globalThis.__renderEscape.snapshot(name);
+        }
       })
     })
   })
-};
+});
 `;
 
 const STUBS = {
-  '@vercel/node': 'export {};',
-  // The admission budget (paul-kinlan-me-stn4) is exercised with a real fake in
-  // tests/activitypub-html-render-admission.test.mjs; these tests are about the
-  // markup, so the stub admits every request.
-  '@vercel/kv': 'export const kv = { eval: async () => [1] };',
-  'firebase-admin': FIRESTORE_STUB
+  'firestore.js': FIRESTORE_STUB
 };
 
 const buildHandler = async () => {
@@ -64,9 +56,7 @@ const buildHandler = async () => {
     plugins: [{
       name: 'render-escape-stubs',
       setup(plugin) {
-        plugin.onResolve({ filter: /^(@vercel\/node|@vercel\/kv|firebase-admin)$/ }, (args) => (
-          { path: args.path, namespace: 'stub' }
-        ));
+        plugin.onResolve({ filter: /\/firestore\.js$/ }, () => ({ path: 'firestore.js', namespace: 'stub' }));
         plugin.onLoad({ filter: /.*/, namespace: 'stub' },
           ({ path }) => ({ loader: 'js', contents: STUBS[path] }));
       }
@@ -74,7 +64,9 @@ const buildHandler = async () => {
   });
   const file = join(dir, 'handler.mjs');
   writeFileSync(file, built.outputFiles[0].contents);
-  const { default: handler } = await import(`file://${file}`);
+  const { createRenderHandler } = await import(`file://${file}`);
+  // The admission budget has its own suite (activitypub-html-render-admission).
+  const handler = createRenderHandler({ admit: async () => true });
   return { handler, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 };
 
@@ -210,28 +202,25 @@ test('200 responses are edge-cacheable with concurrent reads; 4xx, non-GET and s
       ['announces', 'announces', 'likes', 'likes', 'replies', 'replies'],
       'the in-flight reads are likes, announces and replies under both doc-id encodings');
 
-    // A deployment host named by VERCEL_URL is this project too (a preview
-    // deployment's own pages must not 400 - the finding tvqu repro), and the
-    // trusted-host set is exactly the inbox's assembly: paul.kinlan.me plus
-    // PUBLIC_ORIGIN/VERCEL_URL. www.paul.kinlan.me is not in the inbox's set,
+    // The deployment PUBLIC_ORIGIN names is this project too (a preview's own
+    // pages must not 400 - the finding tvqu repro), and the trusted-host set is
+    // exactly the inbox's assembly: paul.kinlan.me plus PUBLIC_ORIGIN. www.paul.kinlan.me is not in the inbox's set,
     // so it 400s like any other host - the inbox defines what pages exist.
-    const previousVercelUrl = process.env.VERCEL_URL;
     const previousPublicOrigin = process.env.PUBLIC_ORIGIN;
     try {
-      process.env.VERCEL_URL = 'preview-branch.vercel.app';
-      delete process.env.PUBLIC_ORIGIN;
+      process.env.PUBLIC_ORIGIN = 'https://preview.example.workers.dev';
       const preview = mockResponse();
-      await handler({ query: { url: 'https://preview-branch.vercel.app/post/' }, method: 'GET' }, preview);
-      assert.equal(preview.statusCode, 200, 'the deployment host VERCEL_URL names is trusted');
+      await handler({ query: { url: 'https://preview.example.workers.dev/post/' }, method: 'GET' }, preview);
+      assert.equal(preview.statusCode, 200, 'the deployment host PUBLIC_ORIGIN names is trusted');
 
       const www = mockResponse();
       await handler({ query: { url: 'https://www.paul.kinlan.me/post/' }, method: 'GET' }, www);
       assert.equal(www.statusCode, 400, 'www is not in the inbox-host assembly, so it is not a page here');
 
-      delete process.env.VERCEL_URL;
+      delete process.env.PUBLIC_ORIGIN;
       const withoutPreview = mockResponse();
-      await handler({ query: { url: 'https://preview-branch.vercel.app/post/' }, method: 'GET' }, withoutPreview);
-      assert.equal(withoutPreview.statusCode, 400, 'without VERCEL_URL the preview host is a foreign host');
+      await handler({ query: { url: 'https://preview.example.workers.dev/post/' }, method: 'GET' }, withoutPreview);
+      assert.equal(withoutPreview.statusCode, 400, 'without PUBLIC_ORIGIN the preview host is a foreign host');
 
       const beforeForeign = globalThis.__renderEscape.events.length;
       const foreign = mockResponse();
@@ -240,8 +229,6 @@ test('200 responses are edge-cacheable with concurrent reads; 4xx, non-GET and s
       assert.equal(globalThis.__renderEscape.events.length, beforeForeign,
         'a foreign host must not reach Firestore');
     } finally {
-      if (previousVercelUrl === undefined) delete process.env.VERCEL_URL;
-      else process.env.VERCEL_URL = previousVercelUrl;
       if (previousPublicOrigin === undefined) delete process.env.PUBLIC_ORIGIN;
       else process.env.PUBLIC_ORIGIN = previousPublicOrigin;
     }

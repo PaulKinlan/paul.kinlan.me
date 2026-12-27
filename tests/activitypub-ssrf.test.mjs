@@ -8,7 +8,7 @@ import { BlockedRequestError, guardedFetch, isSafeFederationUrl, validateFollowe
 import { sendSignedRequest } from '../lib/activitypub/utils/sendSignedRequest.ts';
 
 // The federation surface takes inbox URLs from remote actors. A signed POST to a
-// private address is the SSRF this file guards (api/activitypub/sendNote.ts used
+// private address is the SSRF this file guards (lib/activitypub/sendNote.ts used
 // to fan out to whatever inbox a follower had registered). Every test here is
 // offline: the "attacker" is a server on 127.0.0.1, and it must receive nothing.
 
@@ -124,7 +124,7 @@ test('a follow whose inbox resolves to a private address is refused at acceptanc
   }
 });
 
-// "No Firestore save" cannot be asserted by running the handler (firebase-admin
+// "No Firestore save" cannot be asserted by running the handler (Firestore
 // needs credentials and a network), so assert the ordering that guarantees it:
 // saveFollow must reach the inbox decision before it writes the follower document.
 test('inbox.ts decides on the inbox before it writes the follower', async () => {

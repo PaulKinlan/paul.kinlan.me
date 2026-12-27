@@ -1,6 +1,6 @@
 # Browser evidence gate (paul-kinlan-me-1i3).
 #
-# WHAT THIS IS: the automated invocation the nine tests/*.browser.mjs evidence
+# WHAT THIS IS: the automated invocation the seven tests/*.browser.mjs evidence
 # gates never had. It runs the project-owned browser tier (tools/browser-gate/)
 # against each changed tip: the selector maps the delta to the specs it can
 # affect, the runner executes ONLY those, serially, under a single browser lease,
@@ -30,10 +30,8 @@ on:
     paths: &browser_paths
       - '.github/workflows/browser-gate.yml'
       - 'api/activitypub-html/**'
-      - 'api/ask-paul.ts'
       - 'api/mentions.js'
       - 'assets/**'
-      - 'config.json'
       - 'config.toml'
       - 'content/2015-09-11-future-of-web-on-mobile-coldfront-conf.markdown'
       - 'content/2016-11-29-material-color-pallette.markdown'
@@ -43,18 +41,13 @@ on:
       - 'content/projects/jakehorner.markdown'
       - 'data/**'
       - 'layouts/**'
-      - 'lib/ask-paul-answer.js'
-      - 'lib/ask-paul-request.js'
       - 'lib/escape.js'
-      - 'lib/whatwg-flora.ts'
       - 'package-lock.json'
       - 'package.json'
       - 'static/**'
       - 'tailwind.config.cjs'
       - 'tests/activitypub-html.xss.browser.mjs'
       - 'tests/air-horner.browser.mjs'
-      - 'tests/ask-paul-error.browser.mjs'
-      - 'tests/ask-paul.xss.browser.mjs'
       - 'tests/image-hints.browser.mjs'
       - 'tests/mentions-input.browser.mjs'
       - 'tests/mentions.xss.browser.mjs'
@@ -63,18 +56,17 @@ on:
       - 'tools/browser-gate.sh'
       - 'tools/browser-gate/**'
       - 'tsconfig.json'
-      - 'vercel.json'
   push:
     branches: [main]
     paths: *browser_paths
-  # Nightly all-nine drift sweep: catches a puppeteer/Chrome/CSP drift that no
+  # Nightly all-seven drift sweep: catches a puppeteer/Chrome/CSP drift that no
   # delta named. Optional per the architect; cheap insurance on a schedule.
   schedule:
     - cron: '17 4 * * *'
   workflow_dispatch:
     inputs:
       all:
-        description: 'Run all nine specs (nightly-style) instead of a delta'
+        description: 'Run all seven specs (nightly-style) instead of a delta'
         type: boolean
         default: true
 

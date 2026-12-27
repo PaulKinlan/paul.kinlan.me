@@ -11,8 +11,7 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 
 // SCAN SCOPE: every code file in the repository, not a list of directories.
 // The previous version scanned only api/ and lib/, so a reintroduced bypass in a
-// root runtime file passed green - middleware.ts is Vercel edge runtime code that
-// runs in production (paul-kinlan-me-5qh, repro B). A hand-kept list of roots has
+// root runtime file passed green (paul-kinlan-me-5qh, repro B). A hand-kept list of roots has
 // to be kept in step with the tree; walking the tree does not.
 //   node_modules     - dependencies, third-party code we do not own or configure
 //   dot-directories  - .git, .github, .vscode: VCS and tooling, not runtime code

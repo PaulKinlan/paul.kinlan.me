@@ -1,24 +1,12 @@
-import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { AP } from 'activitypub-core-types';
-import { createHash, timingSafeEqual } from 'crypto';
-import admin from 'firebase-admin';
+import { firestore } from '../firestore.js';
 import { OrderedCollection } from 'activitypub-core-types/lib/activitypub/index.js';
-import { sendSignedRequest } from '../../lib/activitypub/utils/sendSignedRequest.js';
-import { fetchActorInformation } from '../../lib/activitypub/utils/fetchActorInformation.js';
-import { BlockedRequestError, guardedFetch, isSafeFederationUrl } from '../../lib/activitypub/utils/guardedFetch.js';
-import { logSafeText, logSafePeerId } from '../../lib/activitypub/utils/logSafe.js';
+import { sendSignedRequest } from './utils/sendSignedRequest.js';
+import { fetchActorInformation } from './utils/fetchActorInformation.js';
+import { BlockedRequestError, isSafeFederationUrl } from './utils/guardedFetch.js';
+import { logSafeText, logSafePeerId } from './utils/logSafe.js';
 
-if (!admin.apps.length) {
-  admin.initializeApp({
-    credential: admin.credential.cert({
-      projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
-      clientEmail: process.env.FIREBASE_CLIENT_EMAIL,
-      privateKey: process.env.FIREBASE_PRIVATE_KEY?.replace(/\\n/g, '\n')
-    })
-  });
-}
-
-const db = admin.firestore();
+const db = firestore();
 
 /*
   A follower whose inbox is not a publicly addressed HTTPS URL is not a peer we
@@ -28,7 +16,7 @@ const db = admin.firestore();
   stops being public. A DNS lookup that fails outright keeps the follower,
   because an unresolvable name can be transient.
 */
-async function pruneFollower(ref: admin.firestore.DocumentReference) {
+async function pruneFollower(ref: { delete(): Promise<void> }) {
   try {
     await ref.delete();
     console.log("Pruned follower with an unsafe inbox");
@@ -38,35 +26,17 @@ async function pruneFollower(ref: admin.firestore.DocumentReference) {
 }
 
 /*
-  Sends the latest not that hasn't yet been sent.
+  Sends the newest note in the outbox to every follower, unless it was the last
+  one sent. worker/index.ts runs this hourly; there is no HTTP route to it.
 */
-export default async function (req: VercelRequest, res: VercelResponse) {
-  // The cron secret gates signed-activity dispatch, so it is compared in
-  // constant time (paul-kinlan-me-5h2i): !== short-circuits on the first
-  // differing byte. Both sides are hashed to a fixed 32 bytes because
-  // timingSafeEqual throws on length mismatch - hashing hides the length and
-  // keeps the comparison total for any caller input. A non-string header
-  // value (missing, array) is a plain 401 exactly as before.
-  const secret = process.env.CRON_SECRET;
-  const authorization = req.headers.authorization;
-  if (
-    !secret ||
-    typeof authorization !== 'string' ||
-    !timingSafeEqual(
-      createHash('sha256').update(`Bearer ${secret}`).digest(),
-      createHash('sha256').update(authorization).digest()
-    )
-  ) {
-    return res.status(401).end("Unauthorized");
-  }
-
+export async function sendLatestNote(outbox: OrderedCollection): Promise<void> {
   const configCollection = db.collection('config');
   const configRef = configCollection.doc("config");
   const config = await configRef.get();
 
   if (config.exists == false) {
     // Config doesn't exist, make something
-    configRef.set({
+    await configRef.set({
       "lastId": ""
     });
   }
@@ -76,19 +46,6 @@ export default async function (req: VercelRequest, res: VercelResponse) {
   if (configData != undefined) {
     lastId = configData.lastId;
   }
-
-  // Get my outbox because it contains all my notes. Own-origin, but it still
-  // goes through guardedFetch: the boundary is mechanical, and an own-origin
-  // call converts as cheaply as any other (ADR paul-kinlan-me-9oi). The caps
-  // are the module's defaults raised, because this is a growing build-time
-  // collection served by another serverless function, not a federation peer:
-  // at 1 MiB the fetch would start failing and the cron would silently stop
-  // sending, and 5s is tight for a cold start.
-  const outboxResponse = await guardedFetch('https://paul.kinlan.me/outbox', {
-    timeoutMs: 10000,
-    maxBytes: 8 * 1024 * 1024
-  });
-  const outbox = <OrderedCollection>(await outboxResponse.json());
 
   const followersCollection = db.collection('followers');
   const followersQuerySnapshot = await followersCollection.get();
@@ -173,9 +130,7 @@ export default async function (req: VercelRequest, res: VercelResponse) {
     }
   }
 
-  configRef.set({
+  await configRef.set({
     "lastId": lastSuccessfulSentId
   });
-
-  res.status(200).end("ok");
-};
+}
