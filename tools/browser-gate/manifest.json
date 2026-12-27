@@ -177,6 +177,10 @@
       "reason": "editor/VCS/local-state files: no effect on the built site or on any spec"
     },
     {
+      "paths": [".nowignore", "config.json", "middleware.ts", "vercel.json", "static/css/ask.css", "static/javascripts/ask-paul-ready.js"],
+      "reason": "deleted in the move from Vercel to Cloudflare: listed because a delta that removes a file still names it, and a file that is gone cannot affect a spec"
+    },
+    {
       "paths": ["README.md", "THREAT_MODEL.md"],
       "reason": "documentation: not loaded by the built site or any spec"
     }
